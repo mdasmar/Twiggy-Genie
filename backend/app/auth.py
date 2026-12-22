@@ -132,6 +132,11 @@ def update_profile(
 ):
     updates = data.model_dump(exclude_unset=True)
 
+    city_changed = updates.get("city", current_user.city) != current_user.city
+    address_changed = updates.get("address", current_user.address) != current_user.address
+    if (city_changed or address_changed) and "lat" not in updates:
+        updates.update(lat=None, lng=None)
+
     for field, value in updates.items():
         setattr(current_user, field, value)
 

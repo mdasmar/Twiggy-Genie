@@ -136,3 +136,39 @@ class EvalTokenRequest(BaseModel):
     @classmethod
     def validate_allergens(cls, values: list[str]) -> list[str]:
         return RegisterRequest.validate_allergens(values)
+
+
+class RestaurantResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    name: str
+    city: str
+    cuisine: str
+    lat: Decimal
+    lng: Decimal
+    rating: Decimal
+    open_hours: str
+    is_open: bool
+    price_band: int
+
+
+class DishResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    restaurant_id: str
+    name: str
+    veg_type: Literal["veg", "egg", "nonveg"]
+    jain_friendly: bool
+    spice_level: int
+    allergens: list[str]
+    price: int
+    prep_minutes: int
+    rating: Decimal
+
+
+class DishSearchResponse(DishResponse):
+    distance_km: float | None = None
+    eta_minutes: int | None = None
+    eta_source: Literal["profile", "city_reference"] | None = None

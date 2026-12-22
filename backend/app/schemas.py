@@ -52,3 +52,87 @@ class RegisterResponse(BaseModel):
 
     id: int
     email: EmailStr
+
+
+class LoginRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: EmailStr
+    password: SecretStr = Field(min_length=1, max_length=128)
+
+
+class LoginResponse(BaseModel):
+    token: str = Field(repr=False)
+
+
+class UserProfileResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    email: EmailStr | None
+    city: str
+    address: str | None
+    lat: Decimal | None
+    lng: Decimal | None
+    diet: Literal["veg", "nonveg", "jain", "eggetarian"]
+    allergens: list[str]
+    default_budget: int | None
+
+
+class UserProfileUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    city: str | None = None
+    address: str | None = None
+    lat: Decimal | None = Field(default=None, ge=-90, le=90)
+    lng: Decimal | None = Field(default=None, ge=-180, le=180)
+    diet: Literal["veg", "nonveg", "jain", "eggetarian"] | None = None
+    allergens: list[str] | None = None
+    default_budget: int | None = Field(default=None, gt=0, strict=True)
+
+    @model_validator(mode="after")
+    def validate_update(self) -> Self:
+        fields = self.model_fields_set
+
+        if not fields:
+            raise ValueError("At least one field must be provided")
+
+        for field in ("city", "address", "diet", "allergens"):
+            if field in fields and getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null")
+
+        if ("lat" in fields) != ("lng" in fields):
+            raise ValueError("Latitude and longitude must be updated together")
+
+        if (self.lat is None) != (self.lng is None):
+            raise ValueError("Both coordinates must be set or cleared")
+
+        if self.city is not None:
+            self.city = RegisterRequest.validate_location(self.city)
+
+        if self.address is not None:
+            self.address = RegisterRequest.validate_location(self.address)
+
+        if self.allergens is not None:
+            self.allergens = RegisterRequest.validate_allergens(self.allergens)
+
+        return self
+
+
+class EvalTokenRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    diet: Literal["veg", "nonveg", "jain", "eggetarian"]
+    allergens: list[str]
+    city: str
+    budget: int = Field(gt=0, strict=True)
+
+    @field_validator("city")
+    @classmethod
+    def validate_city(cls, value: str) -> str:
+        return RegisterRequest.validate_location(value)
+
+    @field_validator("allergens")
+    @classmethod
+    def validate_allergens(cls, values: list[str]) -> list[str]:
+        return RegisterRequest.validate_allergens(values)

@@ -102,3 +102,50 @@ class User(Base):
             name="check_user_coordinate_pair",
         ),
     )
+
+
+class Cart(Base):
+    __tablename__ = "carts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id"), unique=True
+    )
+    restaurant_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("restaurants.id")
+    )
+    revision: Mapped[int] = mapped_column(server_default="0")
+    current_allergens: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), server_default="{}"
+    )
+    current_budget: Mapped[int | None]
+    budget_under: Mapped[bool] = mapped_column(server_default="false")
+
+    items: Mapped[list["CartItem"]] = relationship(back_populates="cart")
+
+    __table_args__ = (
+        CheckConstraint("revision >= 0", name="check_cart_revision"),
+        CheckConstraint("current_budget > 0", name="check_cart_budget"),
+        CheckConstraint(
+            "current_budget IS NOT NULL OR NOT budget_under",
+            name="check_cart_budget_mode",
+        ),
+    )
+
+
+class CartItem(Base):
+    __tablename__ = "cart_items"
+
+    cart_id: Mapped[int] = mapped_column(
+        ForeignKey("carts.id"), primary_key=True
+    )
+    dish_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("dishes.id"), primary_key=True
+    )
+    quantity: Mapped[int]
+
+    cart: Mapped["Cart"] = relationship(back_populates="items")
+
+    __table_args__ = (
+        CheckConstraint("quantity > 0", name="check_cart_item_quantity"),
+    )

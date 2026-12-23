@@ -10,9 +10,11 @@ from app.db import get_db
 from app.delivery import resolve_delivery_location
 from app.discovery import (
     build_dish_search_response,
+    get_current_order_restrictions,
     get_restaurant_by_id,
     list_menu_dishes,
     list_restaurants,
+    resolve_discovery_budget,
     search_dishes_by_name,
 )
 from app.models import User
@@ -32,18 +34,53 @@ def get_restaurants(
     min_rating: Decimal | None = Query(default=None, ge=0, le=5),
     dish_name: str | None = None,
     spicy_only: bool = False,
+    budget: int | None = Query(default=None, gt=0),
+    under: bool = False,
+    diet: Literal["veg", "nonveg", "jain", "eggetarian"] | None = None,
+    exclude_allergen: list[
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    ] | None = Query(default=None),
+    max_eta_minutes: int | None = Query(default=None, gt=0),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     matching_dishes = None
-    if dish_name is not None or spicy_only:
+    if (
+        dish_name is not None
+        or spicy_only
+        or budget is not None
+        or diet is not None
+        or exclude_allergen is not None
+        or max_eta_minutes is not None
+    ):
+        delivery_location = None
+        if max_eta_minutes is not None:
+            delivery_location = resolve_delivery_location(
+                current_user.city,
+                current_user.lat,
+                current_user.lng,
+                is_eval=current_user.is_eval,
+            )
+
+        current_allergens, current_budget, current_under = get_current_order_restrictions(
+            db, current_user.id
+        )
+        effective_budget, effective_under = resolve_discovery_budget(
+            current_budget, current_under, budget, under
+        )
         matching_dishes = search_dishes_by_name(
             db,
             dish_name,
             diet=current_user.diet,
-            saved_allergens=current_user.allergens,
+            requested_diet=diet,
+            saved_allergens=current_user.allergens + current_allergens,
+            requested_allergens=exclude_allergen,
             saved_budget=current_user.default_budget,
+            requested_budget=effective_budget,
+            under=effective_under,
             spicy_only=spicy_only,
+            max_eta_minutes=max_eta_minutes,
+            delivery_location=delivery_location,
         )
 
     return list_restaurants(
@@ -83,11 +120,14 @@ def get_menu(
     restaurant = get_restaurant_by_id(db, restaurant_id)
     if restaurant is None:
         raise HTTPException(status_code=404, detail="Restaurant not found")
+    current_allergens, _, _ = get_current_order_restrictions(
+        db, current_user.id
+    )
     return list_menu_dishes(
         db,
         restaurant_id,
         diet=current_user.diet,
-        saved_allergens=current_user.allergens,
+        saved_allergens=current_user.allergens + current_allergens,
         requested_allergens=exclude_allergen,
     )
 
@@ -116,16 +156,22 @@ def get_dishes(
         is_eval=current_user.is_eval,
     )
 
+    current_allergens, current_budget, current_under = get_current_order_restrictions(
+        db, current_user.id
+    )
+    effective_budget, effective_under = resolve_discovery_budget(
+        current_budget, current_under, budget, under
+    )
     dishes = search_dishes_by_name(
         db,
         name,
         diet=current_user.diet,
         requested_diet=diet,
-        saved_allergens=current_user.allergens,
+        saved_allergens=current_user.allergens + current_allergens,
         requested_allergens=exclude_allergen,
         saved_budget=current_user.default_budget,
-        requested_budget=budget,
-        under=under,
+        requested_budget=effective_budget,
+        under=effective_under,
         spicy_only=spicy_only,
         max_eta_minutes=max_eta_minutes,
         delivery_location=delivery_location,

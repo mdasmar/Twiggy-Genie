@@ -5,9 +5,14 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.delivery import estimate_dish_delivery
-from app.models import Dish, Restaurant
+from app.models import Cart, Dish, Restaurant
 from app.schemas import DishSearchResponse, RegisterRequest
 
+
+SUPPORTED_ALLERGENS = {
+    "dairy", "egg", "gluten", "peanut",
+    "shellfish", "soy", "tree_nut",
+}
 
 ALLERGEN_ALIASES = {
     "eggs": "egg",
@@ -19,6 +24,22 @@ ALLERGEN_ALIASES = {
     "tree-nuts": "tree_nut",
     "tree_nuts": "tree_nut",
 }
+
+
+def get_current_order_restrictions(
+    db: Session, user_id: int,
+) -> tuple[list[str], int | None, bool]:
+    statement = select(
+        Cart.current_allergens,
+        Cart.current_budget,
+        Cart.budget_under,
+    ).where(Cart.user_id == user_id)
+
+    row = db.execute(statement).one_or_none()
+    if row is None:
+        return [], None, False
+
+    return row.current_allergens, row.current_budget, row.budget_under
 
 
 def list_restaurants(
@@ -68,6 +89,9 @@ def list_menu_dishes(
     saved_allergens: list[str] | None = None,
     requested_allergens: list[str] | None = None,
 ) -> list[Dish]:
+    restricted = combine_allergen_restrictions(
+        saved_allergens or [], requested_allergens
+    )
     statement = (
         select(Dish)
         .where(Dish.restaurant_id == restaurant_id)
@@ -76,9 +100,6 @@ def list_menu_dishes(
     dishes = list(db.scalars(statement))
     if diet is not None:
         dishes = [dish for dish in dishes if is_dish_compatible_with_diet(dish, diet)]
-    restricted = combine_allergen_restrictions(
-        saved_allergens or [], requested_allergens
-    )
     if restricted:
         dishes = [
             dish for dish in dishes
@@ -102,6 +123,9 @@ def search_dishes_by_name(
     max_eta_minutes: int | None = None,
     delivery_location: tuple[float, float, Literal["profile", "city_reference"]] | None = None,
 ) -> list[Dish]:
+    restricted = combine_allergen_restrictions(
+        saved_allergens or [], requested_allergens
+    )
     search_term = name.strip() if name is not None else None
     if search_term == "":
         return []
@@ -109,7 +133,11 @@ def search_dishes_by_name(
     if max_eta_minutes is not None and delivery_location is None:
         return []
 
-    statement = select(Dish).order_by(Dish.id)
+    statement = (
+        select(Dish)
+        .where(Dish.restaurant.has(Restaurant.is_open.is_(True)))
+        .order_by(Dish.id)
+    )
     if search_term is not None:
         statement = statement.where(Dish.name.icontains(search_term, autoescape=True))
     if spicy_only:
@@ -126,9 +154,6 @@ def search_dishes_by_name(
             dish for dish in dishes
             if is_dish_compatible_with_diet(dish, requested_diet)
         ]
-    restricted = combine_allergen_restrictions(
-        saved_allergens or [], requested_allergens
-    )
     if restricted:
         dishes = [
             dish for dish in dishes
@@ -169,7 +194,36 @@ def is_dish_compatible_with_diet(dish: Dish, diet: str) -> bool:
 
 def normalize_allergen_labels(values: list[str]) -> set[str]:
     cleaned = RegisterRequest.validate_allergens(values)
-    return {ALLERGEN_ALIASES.get(label, label) for label in cleaned}
+    normalized = set()
+    for label in cleaned:
+        label = " ".join(label.split())
+        normalized.add(ALLERGEN_ALIASES.get(label, label))
+    return normalized
+
+
+def classify_unresolved_allergens(values: list[str]) -> dict[str, str]:
+    unresolved = {}
+
+    for label in normalize_allergen_labels(values):
+        if label == "nuts":
+            unresolved[label] = "ambiguous"
+        elif label not in SUPPORTED_ALLERGENS:
+            unresolved[label] = "unsupported"
+
+    return unresolved
+
+
+class UnresolvedAllergensError(ValueError):
+    def __init__(self, unresolved: dict[str, str]):
+        self.unresolved = unresolved
+        super().__init__("Some allergen restrictions require clarification")
+
+
+def validate_allergen_restrictions(values: list[str]) -> None:
+    unresolved = classify_unresolved_allergens(values)
+
+    if unresolved:
+        raise UnresolvedAllergensError(unresolved)
 
 
 def dish_has_restricted_allergen(
@@ -184,10 +238,30 @@ def combine_allergen_restrictions(
     saved_allergens: list[str],
     requested_allergens: list[str] | None = None,
 ) -> set[str]:
-    restricted = normalize_allergen_labels(saved_allergens)
-    if requested_allergens is not None:
-        restricted.update(normalize_allergen_labels(requested_allergens))
-    return restricted
+    combined = saved_allergens + (requested_allergens or [])
+    validate_allergen_restrictions(combined)
+    return normalize_allergen_labels(combined)
+
+
+def resolve_discovery_budget(
+    current_budget: int | None,
+    current_under: bool,
+    search_budget: int | None,
+    search_under: bool,
+) -> tuple[int | None, bool]:
+    if current_budget is None:
+        return search_budget, search_under
+
+    if search_budget is None:
+        return current_budget, current_under
+
+    if current_budget < search_budget:
+        return current_budget, current_under
+
+    if search_budget < current_budget:
+        return search_budget, search_under
+
+    return current_budget, current_under or search_under
 
 
 def is_price_within_budget(

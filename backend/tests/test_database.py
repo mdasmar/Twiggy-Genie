@@ -4,7 +4,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 
 from app.db import SessionLocal, engine
-from app.models import Dish, Restaurant
+from app.models import Cart, CartItem, Dish, Restaurant, User
 
 
 def test_database_connection():
@@ -184,3 +184,42 @@ def test_restaurant_price_band_cannot_be_below_one():
             assert error.value.orig.sqlstate == "23514"
         finally:
             session.rollback()
+
+
+@pytest.mark.parametrize("invalid_quantity", [0, -1])
+def test_cart_item_requires_positive_quantity(db_session, invalid_quantity):
+    user = User(is_eval=True, city="Bengaluru", diet="veg", allergens=[])
+    db_session.add(user)
+    db_session.flush()
+
+    cart = Cart(user_id=user.id, restaurant_id="R001")
+    item = CartItem(cart=cart, dish_id="D0001", quantity=2)
+    db_session.add_all([cart, item])
+    db_session.flush()
+
+    with pytest.raises(IntegrityError) as error:
+        with db_session.begin_nested():
+            item.quantity = invalid_quantity
+            db_session.flush()
+
+    assert error.value.orig.diag.constraint_name == "check_cart_item_quantity"
+    assert item.quantity == 2
+
+
+def test_user_cannot_have_two_carts(db_session):
+    user = User(is_eval=True, city="Bengaluru", diet="veg", allergens=[])
+    db_session.add(user)
+    db_session.flush()
+
+    first_cart = Cart(user_id=user.id)
+    db_session.add(first_cart)
+    db_session.flush()
+
+    with pytest.raises(IntegrityError) as error:
+        with db_session.begin_nested():
+            db_session.add(Cart(user_id=user.id))
+            db_session.flush()
+
+    assert error.value.orig.sqlstate == "23505"
+    carts = db_session.scalars(select(Cart).where(Cart.user_id == user.id)).all()
+    assert [cart.id for cart in carts] == [first_cart.id]

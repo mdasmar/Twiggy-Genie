@@ -1,9 +1,9 @@
 from decimal import Decimal
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import (
     BaseModel, ConfigDict, EmailStr, Field,
-    SecretStr, field_validator, model_validator,
+    SecretStr, StringConstraints, field_validator, model_validator,
 )
 
 
@@ -172,3 +172,58 @@ class DishSearchResponse(DishResponse):
     distance_km: float | None = None
     eta_minutes: int | None = None
     eta_source: Literal["profile", "city_reference"] | None = None
+
+
+class CartItemResponse(BaseModel):
+    dish_id: str
+    dish_name: str
+    quantity: int = Field(gt=0)
+    unit_price: int = Field(gt=0)
+    subtotal: int = Field(gt=0)
+
+
+class CartResponse(BaseModel):
+    restaurant_id: str | None
+    revision: int = Field(ge=0)
+    items: list[CartItemResponse]
+    total: int = Field(ge=0)
+
+
+class CartItemAddRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    dish_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    quantity: int = Field(gt=0, strict=True)
+
+
+class CartItemQuantityRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    quantity: int = Field(ge=0, strict=True)
+
+
+class CartItemReplaceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    replacement_dish_id: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1)
+    ]
+
+
+class CartBudgetOverrideRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    amount: int = Field(gt=0, le=2_147_483_647, strict=True)
+    under: bool = Field(default=False, strict=True)
+
+
+class CartRestrictionsUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    allergens: list[str] = Field(default_factory=list)
+    budget: CartBudgetOverrideRequest | None = None
+
+    @field_validator("allergens")
+    @classmethod
+    def validate_allergens(cls, values: list[str]) -> list[str]:
+        return RegisterRequest.validate_allergens(values)

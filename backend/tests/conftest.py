@@ -2,9 +2,11 @@ import os
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import delete, select
 
 from app.db import SessionLocal, engine, get_db
 from app.main import app
+from app.models import Cart, CartItem, User
 
 
 @pytest.fixture
@@ -37,3 +39,27 @@ def client(db_session, monkeypatch):
 
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def committed_cart_owner():
+    expected_host = os.getenv("TEST_DATABASE_HOST")
+    if not expected_host or engine.url.host != expected_host:
+        raise RuntimeError("Unsafe database configuration for testing")
+
+    with SessionLocal.begin() as db:
+        owner = User(
+            is_eval=True, city="Bengaluru", diet="veg", allergens=[], default_budget=1000,
+        )
+        db.add(owner)
+        db.flush()
+        user_id = owner.id
+
+    try:
+        yield user_id
+    finally:
+        with SessionLocal.begin() as db:
+            cart_ids = select(Cart.id).where(Cart.user_id == user_id)
+            db.execute(delete(CartItem).where(CartItem.cart_id.in_(cart_ids)))
+            db.execute(delete(Cart).where(Cart.user_id == user_id))
+            db.execute(delete(User).where(User.id == user_id))

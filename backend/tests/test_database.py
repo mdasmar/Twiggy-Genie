@@ -1,10 +1,40 @@
+from uuid import uuid4
 import pytest
 
 from sqlalchemy import func, select, text
+from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
 
+from app import init_db
 from app.db import SessionLocal, engine
 from app.models import Cart, CartItem, Dish, Restaurant, User
+
+
+def test_repeatable_database_initialization(db_session, monkeypatch):
+    connection = db_session.connection()
+    schema = f"test_init_{uuid4().hex}"
+    connection.execute(text(f"CREATE SCHEMA {schema}"))
+    connection.execute(text(f"SET LOCAL search_path TO {schema}"))
+    monkeypatch.setattr(init_db, "engine", connection)
+
+    expected = {
+        "restaurants", "dishes", "users", "carts", "cart_items",
+        "order_confirmations", "orders", "order_items",
+    }
+
+    assert inspect(connection).get_table_names(schema=schema) == []
+    init_db.initialize_database()
+    assert set(inspect(connection).get_table_names(schema=schema)) == expected
+
+    user = User(is_eval=True, city="Bengaluru", diet="veg", allergens=[])
+    db_session.add(user)
+    db_session.flush()
+    user_id = user.id
+
+    init_db.initialize_database()
+    assert set(inspect(connection).get_table_names(schema=schema)) == expected
+    db_session.expire_all()
+    assert db_session.get(User, user_id).city == "Bengaluru"
 
 
 def test_database_connection():

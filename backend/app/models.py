@@ -1,7 +1,9 @@
+from datetime import datetime
 from decimal import Decimal
+from uuid import UUID
 
-from sqlalchemy import CheckConstraint, ForeignKey, Text
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Text, UniqueConstraint
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -148,4 +150,131 @@ class CartItem(Base):
 
     __table_args__ = (
         CheckConstraint("quantity > 0", name="check_cart_item_quantity"),
+    )
+
+
+class OrderConfirmation(Base):
+    __tablename__ = "order_confirmations"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    cart_id: Mapped[int] = mapped_column(ForeignKey("carts.id"))
+    cart_revision: Mapped[int]
+    preview_snapshot: Mapped[dict] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    first_approved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    second_confirmation_id: Mapped[UUID | None] = mapped_column(unique=True)
+
+    __table_args__ = (
+        CheckConstraint(
+            "cart_revision >= 0",
+            name="check_confirmation_cart_revision",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(preview_snapshot) = 'object'",
+            name="check_confirmation_snapshot_object",
+        ),
+        CheckConstraint(
+            "expires_at = created_at + INTERVAL '5 minutes'",
+            name="check_confirmation_expiration",
+        ),
+        CheckConstraint(
+            "consumed_at IS NULL OR "
+            "(consumed_at >= created_at AND consumed_at < expires_at)",
+            name="check_confirmation_consumption",
+        ),
+        CheckConstraint(
+            "(first_approved_at IS NULL) = (second_confirmation_id IS NULL)",
+            name="check_second_confirmation_pair",
+        ),
+        CheckConstraint(
+            "first_approved_at IS NULL OR "
+            "(first_approved_at >= created_at AND first_approved_at < expires_at)",
+            name="check_first_approval_time",
+        ),
+        CheckConstraint(
+            "second_confirmation_id IS NULL OR second_confirmation_id <> id",
+            name="check_distinct_confirmation_ids",
+        ),
+        CheckConstraint(
+            "first_approved_at IS NULL OR consumed_at IS NULL OR "
+            "consumed_at >= first_approved_at",
+            name="check_confirmation_approval_sequence",
+        ),
+    )
+
+
+class Order(Base):
+    __tablename__ = "orders"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    confirmation_id: Mapped[UUID] = mapped_column(
+        ForeignKey("order_confirmations.id"), unique=True
+    )
+    cart_id: Mapped[int] = mapped_column(ForeignKey("carts.id"))
+    cart_revision: Mapped[int]
+    restaurant_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("restaurants.id")
+    )
+    restaurant_name: Mapped[str] = mapped_column(Text)
+    restaurant_city: Mapped[str] = mapped_column(Text)
+    total: Mapped[int] = mapped_column(BigInteger)
+    delivery_snapshot: Mapped[dict] = mapped_column(JSONB)
+    placed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    cancelled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+
+    items: Mapped[list["OrderItem"]] = relationship(
+        back_populates="order"
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "cart_revision >= 0",
+            name="check_order_cart_revision",
+        ),
+        UniqueConstraint(
+            "cart_id", "cart_revision",
+            name="unique_order_cart_revision",
+        ),
+        CheckConstraint("total > 0", name="check_order_total"),
+        CheckConstraint(
+            "jsonb_typeof(delivery_snapshot) = 'object'",
+            name="check_order_delivery_snapshot",
+        ),
+        CheckConstraint(
+            "cancelled_at IS NULL OR "
+            "(cancelled_at >= placed_at AND "
+            "cancelled_at < placed_at + INTERVAL '60 seconds')",
+            name="check_order_cancellation_time",
+        ),
+    )
+
+
+class OrderItem(Base):
+    __tablename__ = "order_items"
+
+    order_id: Mapped[int] = mapped_column(
+        ForeignKey("orders.id"), primary_key=True
+    )
+    dish_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("dishes.id"), primary_key=True
+    )
+    dish_name: Mapped[str] = mapped_column(Text)
+    unit_price: Mapped[int]
+    quantity: Mapped[int]
+
+    order: Mapped["Order"] = relationship(
+        back_populates="items"
+    )
+
+    __table_args__ = (
+        CheckConstraint("unit_price > 0", name="check_order_item_unit_price"),
+        CheckConstraint("quantity > 0", name="check_order_item_quantity"),
     )

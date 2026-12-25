@@ -1,8 +1,9 @@
 from decimal import Decimal
 from typing import Annotated, Literal, Self
+from uuid import UUID
 
 from pydantic import (
-    BaseModel, ConfigDict, EmailStr, Field,
+    AwareDatetime, BaseModel, ConfigDict, EmailStr, Field,
     SecretStr, StringConstraints, field_validator, model_validator,
 )
 
@@ -227,3 +228,100 @@ class CartRestrictionsUpdateRequest(BaseModel):
     @classmethod
     def validate_allergens(cls, values: list[str]) -> list[str]:
         return RegisterRequest.validate_allergens(values)
+
+
+class OrderDeliveryResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    city: str = Field(min_length=1)
+    address: str | None = Field(min_length=1)
+    distance_km: float = Field(ge=0, allow_inf_nan=False)
+    eta_minutes: int = Field(gt=0)
+    eta_source: Literal["profile", "city_reference"]
+
+
+class OrderPreviewResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    confirmation_id: UUID
+    expires_at: AwareDatetime
+    restaurant_id: str = Field(min_length=1)
+    restaurant_name: str = Field(min_length=1)
+    items: list[CartItemResponse] = Field(min_length=1)
+    total: int = Field(gt=0)
+    delivery: OrderDeliveryResponse
+    requires_additional_confirmation: bool
+
+
+class OrderRestrictionsSnapshot(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    diet: Literal["veg", "nonveg", "jain", "eggetarian"]
+    allergens: list[str]
+    budget: int | None = Field(gt=0)
+    budget_under: bool
+
+
+class OrderConfirmationSnapshot(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    restaurant_id: str = Field(min_length=1)
+    restaurant_name: str = Field(min_length=1)
+    restaurant_city: str = Field(min_length=1)
+    items: list[CartItemResponse] = Field(min_length=1)
+    total: int = Field(gt=0)
+    delivery: OrderDeliveryResponse
+    delivery_lat: Decimal = Field(ge=-90, le=90)
+    delivery_lng: Decimal = Field(ge=-180, le=180)
+    restrictions: OrderRestrictionsSnapshot
+    requires_additional_confirmation: bool
+
+
+class AdditionalConfirmationResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["ADDITIONAL_CONFIRMATION_REQUIRED"]
+    confirmation_id: UUID
+    second_confirmation_id: UUID
+    expires_at: AwareDatetime
+    total: int = Field(gt=0)
+
+
+class OrderPlacementRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    confirmation_id: UUID
+    second_confirmation_id: UUID | None = None
+
+
+class OrderPlacementResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["PLACED"]
+    order_id: int = Field(gt=0)
+    total: int = Field(gt=0)
+    placed_at: AwareDatetime
+
+
+class OrderSummaryResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    order_id: int = Field(gt=0)
+    restaurant_id: str = Field(min_length=1)
+    restaurant_name: str = Field(min_length=1)
+    restaurant_city: str = Field(min_length=1)
+    total: int = Field(gt=0)
+    placed_at: AwareDatetime
+    status: Literal[
+        "PLACED",
+        "ACCEPTED",
+        "PREPARING",
+        "OUT_FOR_DELIVERY",
+        "DELIVERED",
+        "CANCELLED",
+    ]
+
+
+class OrderDetailResponse(OrderSummaryResponse):
+    items: list[CartItemResponse] = Field(min_length=1)
+    delivery: OrderDeliveryResponse

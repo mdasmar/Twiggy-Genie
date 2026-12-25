@@ -175,6 +175,21 @@ class DishSearchResponse(DishResponse):
     eta_source: Literal["profile", "city_reference"] | None = None
 
 
+class RestaurantMatch(RestaurantResponse):
+    matching_dishes: list[DishSearchResponse]
+
+
+class RestaurantSearchResult(BaseModel):
+    restaurants: list[RestaurantMatch]
+
+
+class MenuResult(BaseModel):
+    restaurant_id: str
+    restaurant_name: str
+    is_open: bool
+    dishes: list[DishResponse]
+
+
 class CartItemResponse(BaseModel):
     dish_id: str
     dish_name: str
@@ -188,6 +203,12 @@ class CartResponse(BaseModel):
     revision: int = Field(ge=0)
     items: list[CartItemResponse]
     total: int = Field(ge=0)
+
+
+class CartViewResponse(CartResponse):
+    current_allergens: list[str]
+    current_budget: int | None = Field(gt=0)
+    budget_under: bool
 
 
 class CartItemAddRequest(BaseModel):

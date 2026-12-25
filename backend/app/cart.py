@@ -9,10 +9,25 @@ from app.discovery import (
     validate_allergen_restrictions,
 )
 from app.models import Cart, CartItem, Dish, User
-from app.schemas import CartItemResponse, CartResponse, CartRestrictionsUpdateRequest
+from app.schemas import CartItemResponse, CartResponse, CartRestrictionsUpdateRequest, CartViewResponse
 
 
 def get_cart(db: Session, user_id: int) -> CartResponse:
+    response, _ = _read_cart(db, user_id)
+    return response
+
+
+def get_cart_view(db: Session, user_id: int) -> CartViewResponse:
+    response, cart = _read_cart(db, user_id)
+    return CartViewResponse(
+        **response.model_dump(),
+        current_allergens=cart.current_allergens if cart else [],
+        current_budget=cart.current_budget if cart else None,
+        budget_under=cart.budget_under if cart else False,
+    )
+
+
+def _read_cart(db: Session, user_id: int) -> tuple[CartResponse, Cart | None]:
     statement = (
         select(Cart, CartItem, Dish).select_from(Cart)
         .outerjoin(CartItem, CartItem.cart_id == Cart.id)
@@ -22,7 +37,7 @@ def get_cart(db: Session, user_id: int) -> CartResponse:
     )
     rows = db.execute(statement).all()
     if not rows:
-        return CartResponse(restaurant_id=None, revision=0, items=[], total=0)
+        return CartResponse(restaurant_id=None, revision=0, items=[], total=0), None
     cart = rows[0][0]
     items = [
         CartItemResponse(
@@ -34,7 +49,7 @@ def get_cart(db: Session, user_id: int) -> CartResponse:
     return CartResponse(
         restaurant_id=cart.restaurant_id, revision=cart.revision,
         items=items, total=sum(item.subtotal for item in items),
-    )
+    ), cart
 
 
 class CartDishNotFound(LookupError):

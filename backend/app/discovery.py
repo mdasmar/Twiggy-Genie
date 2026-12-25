@@ -5,8 +5,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.delivery import estimate_dish_delivery
-from app.models import Cart, Dish, Restaurant
+from app.delivery import resolve_delivery_location
+from app.models import Cart, Dish, Restaurant, User
+from app.schemas import DishResponse, MenuResult
 from app.schemas import DishSearchResponse, RegisterRequest
+from app.schemas import RestaurantMatch, RestaurantResponse, RestaurantSearchResult
 
 
 SUPPORTED_ALLERGENS = {
@@ -180,6 +183,34 @@ def search_dishes_by_name(
     return dishes
 
 
+def find_matching_dishes(
+    db: Session,
+    user: User,
+    *,
+    dish_name: str | None = None,
+    diet: str | None = None,
+    exclude_allergen: list[str] | None = None,
+    budget: int | None = None,
+    under: bool = False,
+    spicy_only: bool = False,
+    max_eta_minutes: int | None = None,
+    delivery_location: tuple[float, float, Literal["profile", "city_reference"]] | None = None,
+) -> list[Dish]:
+    allergens, current_budget, current_under = get_current_order_restrictions(db, user.id)
+    effective_budget, effective_under = resolve_discovery_budget(
+        current_budget, current_under, budget, under
+    )
+    return search_dishes_by_name(
+        db, dish_name, diet=user.diet, requested_diet=diet,
+        saved_allergens=user.allergens + allergens,
+        requested_allergens=exclude_allergen,
+        saved_budget=user.default_budget,
+        requested_budget=effective_budget, under=effective_under,
+        spicy_only=spicy_only, max_eta_minutes=max_eta_minutes,
+        delivery_location=delivery_location,
+    )
+
+
 def is_dish_compatible_with_diet(dish: Dish, diet: str) -> bool:
     if diet == "jain":
         return dish.veg_type == "veg" and dish.jain_friendly
@@ -296,3 +327,89 @@ def build_dish_search_response(
     if estimate is not None:
         response.distance_km, response.eta_minutes, response.eta_source = estimate
     return response
+
+
+def build_restaurant_search_result(
+    restaurants: list[Restaurant],
+    dishes: list[Dish],
+    delivery_location: tuple[float, float, Literal["profile", "city_reference"]] | None,
+) -> RestaurantSearchResult:
+    results = []
+
+    for restaurant in restaurants:
+        matching = []
+        for dish in dishes:
+            if dish.restaurant_id == restaurant.id:
+                matching.append(build_dish_search_response(dish, delivery_location))
+            if len(matching) == 3:
+                break
+
+        if not matching:
+            continue
+
+        details = RestaurantResponse.model_validate(restaurant)
+        results.append(RestaurantMatch(
+            **details.model_dump(),
+            matching_dishes=matching,
+        ))
+        if len(results) == 5:
+            break
+
+    return RestaurantSearchResult(restaurants=results)
+
+
+def search_restaurants_for_user(
+    db: Session, user: User, *,
+    city: str | None = None,
+    cuisine: str | None = None,
+    min_rating: Decimal | None = None,
+    dish_name: str | None = None,
+    diet: str | None = None,
+    exclude_allergen: list[str] | None = None,
+    budget: int | None = None,
+    under: bool = False,
+    spicy_only: bool = False,
+    max_eta_minutes: int | None = None,
+) -> RestaurantSearchResult:
+    city = city or user.city
+    location = None
+    if city.strip().lower() == user.city.strip().lower():
+        location = resolve_delivery_location(user.city, user.lat, user.lng, is_eval=user.is_eval)
+    dishes = find_matching_dishes(
+        db, user, dish_name=dish_name, diet=diet,
+        exclude_allergen=exclude_allergen, budget=budget, under=under,
+        spicy_only=spicy_only, max_eta_minutes=max_eta_minutes, delivery_location=location,
+    )
+    restaurants = list_restaurants(
+        db, city=city, cuisine=cuisine, min_rating=min_rating, matching_dishes=dishes,
+    )
+    return build_restaurant_search_result(restaurants, dishes, location)
+
+
+def get_menu_for_user(
+    db: Session, user: User, restaurant_id: str, *,
+    exclude_allergen: list[str] | None = None,
+    budget: int | None = None,
+    under: bool = False,
+) -> MenuResult | None:
+    restaurant = get_restaurant_by_id(db, restaurant_id)
+    if restaurant is None:
+        return None
+
+    allergens, current_budget, current_under = get_current_order_restrictions(db, user.id)
+    limit, strict = resolve_discovery_budget(current_budget, current_under, budget, under)
+    dishes = list_menu_dishes(
+        db, restaurant_id, diet=user.diet,
+        saved_allergens=user.allergens + allergens,
+        requested_allergens=exclude_allergen,
+    )
+    eligible = [
+        DishResponse.model_validate(dish) for dish in dishes
+        if is_price_within_budget(
+            dish.price, user.default_budget, requested_budget=limit, under=strict
+        )
+    ]
+    return MenuResult(
+        restaurant_id=restaurant.id, restaurant_name=restaurant.name,
+        is_open=restaurant.is_open, dishes=eligible,
+    )

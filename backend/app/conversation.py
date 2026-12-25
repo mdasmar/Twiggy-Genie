@@ -1,0 +1,95 @@
+"""Bounded, process-local conversation state. No credentials or database sessions."""
+
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from time import monotonic
+
+from app.order_dialogue import Approval
+
+
+@dataclass
+class Conversation:
+    history: list[dict] = field(default_factory=list)
+    choices: list[dict] = field(default_factory=list)
+    selected: str | None = None
+    restaurant: str | None = None
+    order_id: int | None = None
+    approval: Approval | None = field(default=None, repr=False)
+    replacing: tuple[str, int] | None = None
+    filters: dict = field(default_factory=dict)
+    pending: dict = field(default_factory=dict)
+    touched: float = field(default_factory=monotonic)
+
+    def remember(self, message, answer, turns):
+        self.history.extend([
+            {"role": "user", "content": message[:2000]},
+            {"role": "assistant", "content": answer[:2000]},
+        ])
+        del self.history[:-2 * turns]
+
+    def show(self, result, *, cheaper=None, milder=None):
+        if "restaurants" in result:
+            dishes = [dict(dish, restaurant_name=row["name"])
+                      for row in result["restaurants"] for dish in row["matching_dishes"]]
+        elif result["is_open"]:
+            dishes = [dict(dish, restaurant_name=result["restaurant_name"])
+                      for dish in result["dishes"]]
+        else:
+            dishes = []
+        if cheaper is not None:
+            dishes = sorted((d for d in dishes if d["price"] < cheaper), key=lambda d: d["price"])
+        if milder is not None:
+            dishes = [d for d in dishes if 0 < d["spice_level"] < milder]
+        self.choices = dishes[:5]
+        if not self.choices:
+            return "I found no matching dishes. Which preference would you like to change?"
+        self.restaurant = self.choices[0]["restaurant_id"] if len({
+            dish["restaurant_id"] for dish in self.choices
+        }) == 1 else None
+        lines = []
+        for number, dish in enumerate(self.choices, 1):
+            eta = dish.get("eta_minutes")
+            suffix = f" ({eta} min)" if eta else ""
+            lines.append(f'{number}. {dish["name"]} at {dish["restaurant_name"]} '
+                         f'- Rs. {dish["price"]}{suffix}')
+        return "\n".join(lines)
+
+
+class ConversationStore:
+    """Use one worker. Eviction or restart forgets dialogue, never the MCP cart."""
+
+    def __init__(self, capacity=256, ttl=1800):
+        self.capacity = capacity
+        self.ttl = ttl
+        self.sessions = {}
+        self.busy = set()
+
+    def invalidate_approvals(self, user_id):
+        for (owner, _), state in self.sessions.items():
+            if owner == user_id:
+                state.approval = None
+
+    @contextmanager
+    def acquire(self, user_id, conversation_id):
+        # One in-flight turn per owner because conversations share the same cart.
+        if user_id in self.busy:
+            yield None
+            return
+        now = monotonic()
+        for key, state in list(self.sessions.items()):
+            if key[0] not in self.busy and now - state.touched >= self.ttl:
+                del self.sessions[key]
+        key = (user_id, conversation_id)
+        if key not in self.sessions and len(self.sessions) >= self.capacity:
+            inactive = [k for k in self.sessions if k[0] not in self.busy]
+            if not inactive:
+                yield None
+                return
+            del self.sessions[min(inactive, key=lambda k: self.sessions[k].touched)]
+        state = self.sessions.setdefault(key, Conversation())
+        self.busy.add(user_id)
+        try:
+            yield state
+        finally:
+            state.touched = monotonic()
+            self.busy.remove(user_id)

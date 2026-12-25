@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db import get_db
+from app.db import SessionLocal, get_db
 from app.models import User
 from app.schemas import (
     LoginRequest,
@@ -145,3 +145,12 @@ def update_profile(
     db.commit()
 
     return response
+
+
+def verified_chat_token(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+) -> str:
+    # Release the authentication connection before a long-running MCP turn.
+    with SessionLocal() as db:
+        get_current_user(credentials, db)
+    return credentials.credentials

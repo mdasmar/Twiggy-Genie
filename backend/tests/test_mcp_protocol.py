@@ -69,7 +69,7 @@ def test_exact_mcp_auth(live_mcp_url, monkeypatch, committed_cart_owner):
         assert json.loads(body) == {"detail": "Invalid or missing authentication token"}
     status, _, body = post(live_mcp_url, "/mcp", message, {"Authorization": f"Bearer {token}"})
     assert status == 200
-    assert len(json.loads(body)["result"]["tools"]) == 9
+    assert len(json.loads(body)["result"]["tools"]) == 10
 
 
 def test_public_mcp_host(monkeypatch):
@@ -115,7 +115,7 @@ REQUIRED = {
     "add_to_cart": {"dish_id", "quantity"}, "view_cart": set(),
     "update_cart": {"action"}, "preview_order": set(),
     "place_order": {"confirmation_id"}, "track_order": {"order_id"},
-    "cancel_order": {"order_id"},
+    "cancel_order": {"order_id"}, "get_preferences": {"mode"},
 }
 
 

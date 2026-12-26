@@ -3,9 +3,12 @@ import { Receipt, Approval, Placed } from './Checkout.jsx'
 import { approvalMessage } from './orders.js'
 import { LoaderCircle } from 'lucide-react'
 import { applyEvent, failureMessage, recommendationLines, streamChat } from './chat.js'
+import { useTracking } from './useTracking.js'
+import { formatDate } from './format.js'
 import './chat.css'
 
 export function useChat(api, refreshCart, revision, profile) {
+  const tracking = useTracking(api, profile?.id)
   const [turns, setTurns] = useState([])
   const [busy, setBusy] = useState(false)
   const conversation = useRef(null)
@@ -25,6 +28,7 @@ export function useChat(api, refreshCart, revision, profile) {
     conversation.current = null
     setBusy(false)
     setTurns([])
+    tracking.clearFinished()
   }
 
   async function send(message) {
@@ -47,6 +51,7 @@ export function useChat(api, refreshCart, revision, profile) {
       await streamChat(api, message, conversation.current, controller.signal, (event, data) => {
         if (event === 'cart_updated' || event === 'cart_snapshot' || event === 'order_placed') cartChanged = true
         const next = applyEvent(turn, event, data)
+        if (event === 'order_placed' && next.placed) tracking.track(next.placed.order_id)
         if (next !== turn) update(next)
       })
       if (!turn.text && !turn.issue) update({ ...turn, issue: 'No reply received. Check your cart or orders.' })
@@ -61,17 +66,17 @@ export function useChat(api, refreshCart, revision, profile) {
       }
     }
   }
-  return { turns, busy, revision, profile, send, reset, stop: () => active.current?.abort() }
+  return { ...tracking, turns, busy, revision, profile, send, reset, stop: () => active.current?.abort() }
 }
 
-export default function Conversation({ turns, busy, revision, profile, send, blocked }) {
+export default function Conversation({ turns, updates, offline, busy, revision, profile, send, blocked }) {
   const feed = useRef(null)
   const following = useRef(true)
-  useEffect(() => { following.current = true }, [turns.at(-1).id])
+  useEffect(() => { following.current = true }, [turns.at(-1)?.id])
   useEffect(() => {
     const node = feed.current
     if (following.current) node.scrollTop = node.scrollHeight
-  }, [turns, busy])
+  }, [turns, busy, updates])
 
   return <section className="thread" aria-label="Conversation" tabIndex={0} ref={feed}
     onScroll={({ currentTarget: node }) => {
@@ -113,5 +118,13 @@ export default function Conversation({ turns, busy, revision, profile, send, blo
         </div>
       </article>
     })}
+    <div className="delivery-feed" role="status" aria-live="polite" aria-relevant="additions text">
+      {updates.map(update => <article className="delivery-update" key={update.order_id}>
+        <strong>Order #{update.order_id}</strong>
+        <span>{update.status.replaceAll('_', ' ').toLowerCase()}</span>
+        <time dateTime={update.observed_at}>{formatDate(update.observed_at)}</time>
+      </article>)}
+      {offline.length > 0 && <p>Reconnecting to order updates…</p>}
+    </div>
   </section>
 }

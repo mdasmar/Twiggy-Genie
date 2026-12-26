@@ -1,3 +1,15 @@
+import asyncio
+import json
+from datetime import UTC, datetime
+
+from fastapi.responses import StreamingResponse
+from sqlalchemy import select
+
+from app.auth import verified_chat_token
+from app.db import SessionLocal
+from app.models import Order
+from app.orders import get_order_status
+from app.security import verify_access_token
 from fastapi import APIRouter, Depends, HTTPException, Path
 from sqlalchemy.orm import Session
 
@@ -91,3 +103,44 @@ def cancel_existing_order(
         raise HTTPException(status_code=404, detail=str(error)) from error
     except OrderCancellationError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+def status_snapshot(owner_id, order_id):
+    with SessionLocal() as db:
+        order = db.scalar(select(Order).where(Order.id == order_id, Order.user_id == owner_id))
+        if order is None:
+            raise HTTPException(status_code=404, detail="Order not found")
+        now = datetime.now(UTC)
+        return {"order_id": order_id, "status": get_order_status(order, now),
+                "observed_at": now.isoformat()}
+
+
+async def status_events(token, owner_id, snapshot):
+    previous = None
+    while verify_access_token(token) == owner_id:
+        status = snapshot["status"]
+        if status != previous:
+            yield f"event: order_status\ndata: {json.dumps(snapshot)}\n\n"
+            previous = status
+        else:
+            yield ": heartbeat\n\n"
+        if status in {"DELIVERED", "CANCELLED"}:
+            yield "event: done\ndata: {}\n\n"
+            return
+        await asyncio.sleep(5)
+        snapshot = await asyncio.to_thread(status_snapshot, owner_id, snapshot["order_id"])
+
+
+@router.get("/{order_id}/events")
+def watch_order(
+    order_id: int = Path(gt=0, le=2_147_483_647),
+    token: str = Depends(verified_chat_token),
+):
+    owner_id = verify_access_token(token)
+    if owner_id is None:
+        raise HTTPException(status_code=401, detail="Authentication expired")
+    initial = status_snapshot(owner_id, order_id)
+    return StreamingResponse(
+        status_events(token, owner_id, initial), media_type="text/event-stream",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )

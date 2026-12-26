@@ -129,8 +129,9 @@ function Welcome({ draft, onChange, input, chat, blocked }) {
       setNotice('Select Copy from your device menu.')
     }
   }
-  return <div className={chat.turns.length ? 'assistant chatting' : 'assistant'}>
-    {chat.turns.length ? <Conversation {...chat} blocked={blocked} /> : <section className="welcome" aria-labelledby="greeting">
+  const hasThread = chat.turns.length || chat.updates.length || chat.offline.length
+  return <div className={hasThread ? 'assistant chatting' : 'assistant'}>
+    {hasThread ? <Conversation {...chat} blocked={blocked} /> : <section className="welcome" aria-labelledby="greeting">
       <img className="hero" src={bowl} alt="" width="220" height="153" />
       <h2 id="greeting">What are you <em>craving?</em></h2>
       <p>Pick an idea or write your own food request.</p>
@@ -275,7 +276,7 @@ export default function App() {
     </main>
     {preview && <Checkout api={api} snapshot={preview.snapshot}
       stale={revision !== preview.revision || profile !== preview.profile}
-      close={() => setPreview(null)} onPlaced={id => { setLastOrder(id); basket.refresh() }} refresh={basket.refresh} />}
+      close={() => setPreview(null)} onPlaced={id => { setLastOrder(id); chat.track(id); basket.refresh() }} refresh={basket.refresh} />}
     <aside className="right"><Cart shop={shop} /></aside>
     <dialog ref={dialog} className={panel || ''} aria-label={panel === 'cart' ? 'Your cart' : 'Navigation'}
       onCancel={close} onClick={event => { if (event.target === dialog.current) close() }}>

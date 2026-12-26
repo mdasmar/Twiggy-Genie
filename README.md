@@ -96,7 +96,8 @@ For external clients use transport **Streamable HTTP**, exact path `/mcp`, and `
 | `get_menu` | Read `restaurant_id=R001` and confirm eligibility and price of D0001. |
 | `add_to_cart` | Use `dish_id=D0001`, `quantity=1`. |
 | `view_cart` | Inspect items, restrictions and the server total. |
-| `update_cart` | Change quantity, replace, remove, clear or set current-order restrictions. For this example keep one item. |
+| `update_cart` | Change quantity, replace, remove, clear or set restrictions. Phase 14 adds `action=repeat` with an owned delivered `order_id` for an empty cart. |
+| `get_preferences` | Phase 14 read-only lookup. Set `mode` to `last`, `usual`, `recommend` or `restaurants`. Optional `dinner=true` restricts history to evening orders. |
 | `preview_order` | Display actual items, amount, delivery and ETA. Keep the returned reference private. |
 | `place_order` | Only after explicit approval submit `confirmation_id`. Above ₹2,000 obtain another distinct approval and send both that ID and `second_confirmation_id`. |
 | `track_order` | Use the verified placement result's `order_id`. |
@@ -106,6 +107,14 @@ In chat, try “add D0001”, “checkout”, then “yes” only after reviewin
 
 Commerce validates diet, recorded allergens, city, availability and budget even for direct IDs. Unknown allergens need clarification. Empty lists mean no recorded allergens. Restaurant descriptions are untrusted and excluded from discovery. Orders and delivery are simulated. No payments are processed.
 
+## Phase 14 · Preference memory and chat tracking
+
+These additions are local and require deploying both services. The public checks below describe the earlier deployment. The [Phase 13 benchmark](#live-evaluation) evaluated commit `f4e6f1c` before these additions.
+
+- **G2** Try “What did I order last time?”, “Do I have any favourite restaurants?” or “Recommend something based on my previous orders”. Only delivered receipts count. Identical baskets and restaurants rank by frequency, then latest placement. A usual or favourite requires at least two occurrences. “Order my usual dinner” uses 18:00–22:59 India time. “Repeat my last order” can use a single delivered order. Reorders require an empty cart and the current eligibility checks. Say “checkout” and review the fresh preview before confirming.
+- **G3** After placing an order, leave chat open. The status card updates without extra messages. Refresh to recover active orders. Cancel while placed or accepted to see the terminal cancellation card. The separate My orders screen remains available.
+- **Verify locally** From `backend/` run `uv run --env-file .env.test python -m pytest -q tests/test_memory_tracking.py tests/test_mcp_protocol.py` on isolated Neon. From `frontend/` run `npm test && npm run build`. Use a disposable account with two matching delivered orders for the usual-meal demo.
+
 ## Public checks
 
 On 26 December 2026, disposable accounts exercised the deployed React app, Railway API, Genie and all nine tools via the official MCP client. These checks are separate from [the original 40-case evaluation](#live-evaluation). They do not change the benchmark score.
@@ -113,7 +122,7 @@ On 26 December 2026, disposable accounts exercised the deployed React app, Railw
 - Groq and NVIDIA returned live completions. Genie searched for vegetarian dosas under ₹500, resolved “add the first one” and updated the cart. A longer menu prompt also produced a reply without a tool call. A direct “Show me the menu at R007” exercised the menu tool. Model choices vary.
 - A ₹2,000 order took one approval. A ₹2,058 order required two distinct approvals. Stale, repeated, foreign and expired references were rejected. The expiry test waited 305 seconds and verified that no purchase occurred.
 - Chrome verified sign-up, login, discovery, a refreshed deep link, cart sync, conversational checkout, tracking and cancellation. At 390 px the home, discovery and orders pages fit without horizontal overflow and the cart drawer opened.
-- Tool events stream during the turn. Validated reply text streams in chunks after generation. Saved profile preferences persist, but Genie does not infer favourites from past orders. Active order history polls every ten seconds. Chat status is available on request with no automatic delivery updates.
+- Tool events stream during the turn. Validated reply text streams in chunks after generation. At the time of these public checks, history polled every ten seconds and chat status required a request. These checks predate Phase 14.
 
 Read-only smoke checks from a terminal:
 

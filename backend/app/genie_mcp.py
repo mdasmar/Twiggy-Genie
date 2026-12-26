@@ -10,7 +10,7 @@ from mcp.client.oauth import BearerAuth
 
 APPROVED_TOOLS = frozenset({
     "search_restaurants", "get_menu", "add_to_cart", "view_cart", "update_cart",
-    "preview_order", "place_order", "track_order", "cancel_order",
+    "preview_order", "place_order", "track_order", "cancel_order", "get_preferences",
 })
 
 
@@ -85,6 +85,7 @@ def safe_error(result) -> str:
         "Cart already contains items from another restaurant", "Cannot checkout an empty cart",
         "Delivery coordinates are required", "Confirmation expired", "Cart has changed",
         "Checkout details changed", "Confirmation has already been used",
+        "No matching completed order", "Review your existing cart before repeating an order",
         "Order not found", "Order cannot be cancelled at this stage", "Order is already cancelled",
     ):
         if reason in text:

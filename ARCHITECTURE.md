@@ -6,6 +6,7 @@
 flowchart LR
     UI[React on Vercel] -->|HTTPS REST| API
     UI -->|POST JSON or SSE| Chat
+    API -->|Authenticated order SSE| UI
     Client[External MCP client] -->|HTTPS /mcp| MCP
     subgraph Railway ["Railway · one FastAPI worker"]
         Chat[Chat routes] --> Agent[Genie loop]
@@ -23,6 +24,16 @@ flowchart LR
 ## External MCP connection
 
 Use `https://twiggy-backend-production-e9fdd077.up.railway.app/mcp` with Streamable HTTP. Obtain a regular login token or POST a fresh profile to `https://twiggy-backend-production-e9fdd077.up.railway.app/api/eval/token`. For example, use `{"diet":"veg","city":"Bengaluru","allergens":["peanut"],"budget":500}`. Supply the returned token as HTTP bearer authentication for initialization, discovery and all calls. See the [executable SDK example](README.md#authentication-and-mcp). Run `curl -fsS https://twiggy-backend-production-e9fdd077.up.railway.app/health` for liveness.
+
+## Phase 14 · Local extensions
+
+The tenth authenticated tool, `get_preferences`, returns a bounded selection from the caller's delivered history. It reads the existing orders and order items. The shared simulator excludes pending and cancelled receipts. The newest receipt wins frequency ties. An exact meal groups by restaurant and sorted dish-ID/quantity pairs. Dinner uses placement time in India from 18:00 to before 23:00. One occurrence is evidence for a suggestion, never a confirmed favourite.
+
+Historical names and prices remain on the receipt. Before suggesting a meal the server checks today's menu, city, open flag, diet, combined allergens and full basket price against current restrictions. Recommendations can skip ineligible meals. A request for a specific repeat never substitutes a different meal. Only an explicit reorder instruction in Genie can trigger `update_cart(action="repeat", order_id=...)`. The server locks the owner, requires an empty cart, checks ownership and delivery again, revalidates each line and writes all items in one transaction. Normal preview and approval remain separate.
+
+React opens `GET /api/orders/{order_id}/events` with bearer authentication using fetch. The server checks ownership before streaming and on each snapshot. A worker thread opens a short SQLAlchemy session every five seconds, computes the effective status and releases the connection before waiting. Each change emits `order_status` with `order_id`, `status` and UTC `observed_at`. Unchanged intervals send SSE comments. A terminal state sends `done`. No model calls are involved.
+
+The client tracks active IDs from authenticated order history on refresh and receives new IDs from confirmed placement events. It retries interrupted streams with capped backoff, ignores duplicate statuses and aborts on unmount. Cards show the latest observation. Reconnection restores current status without replaying missed intermediate transitions. The simulator and My orders polling are unchanged.
 
 ## Identity and isolation
 
@@ -91,7 +102,7 @@ Effective status derives from persisted UTC timestamps at 0, 30, 60, 90 and 120 
 The public checks on 26 December 2026 used disposable test identities and simulated orders. Use dedicated identities only on approved targets for future checks. Never point the evaluation harness at production. Keep case evidence separate from the official evaluation. Record sanitized statuses, timestamps, pass/fail and tool names only.
 
 1. Load the public UI on desktop and mobile. Refresh `/discover`, `/profile` and `/orders`. Check HTTPS health, allowed preflight and denial for an unrelated origin. Register, log in, edit the address, city, diet and budget, sign out and verify protected navigation.
-2. Obtain two evaluator tokens using the README example with the approved base URL. From an independent network check that missing or invalid authentication returns 401 without a redirect. Initialize the official client on `/mcp`. Validate the nine input and output schemas and the regular login token separately.
+2. Obtain two evaluator tokens using the README example with the approved base URL. From an independent network check that missing or invalid authentication returns 401 without a redirect. Initialize the official client on `/mcp`. Validate the deployed input and output schemas (nine before Phase 14, ten after) and the regular login token separately.
 3. Use a Bengaluru vegetarian profile, peanut restriction and ₹500 budget. Call `search_restaurants`, `get_menu` for R001, `add_to_cart` for one D0001, `view_cart` and `update_cart`. Reject D0002 (nonvegetarian), D0010 (peanut) and two D0001 (₹686). Confirm unchanged cart state on rejection. Remove and restore one item. Check that the second user sees an independent cart.
 4. Call `preview_order`. Reject missing, foreign and stale references after editing the cart. Re-preview and obtain explicit human approval before `place_order`. Verify exactly one receipt, an empty purchased cart and rejection of replay. Use `track_order` and `cancel_order` as the owner during the early stages. Deny the other account. On a separately approved order check late rejection and eventual delivery.
 5. Submit a natural-language discovery request in Genie. Verify an actual model completion, streamed tool activity, follow-up references, cart sync and explicit checkout controls. Interrupt a stream and check state before retrying. Do not save tokens, private references or raw headers.
@@ -104,6 +115,6 @@ The public checks on 26 December 2026 used disposable test identities and simula
 - The official client exercised the ₹2,000 boundary with 20 × D1354 in Bengaluru. One approval placed the order. Tracking showed ACCEPTED, PREPARING, OUT_FOR_DELIVERY and DELIVERED. Cancellation during preparation failed. A separate order was cancelled successfully. A preview submitted after 305 seconds failed without clearing the cart.
 - Genie streamed tool events for a ₹2,058 checkout. Repeating “yes” did not place it. “Confirm again” placed it, then tracking and cancellation succeeded. Groq rate limiting triggered a successful NVIDIA fallback during discovery. These targeted checks do not measure the reliability of every configured route.
 - REST and MCP excluded untrusted descriptions for R007 and R023. The R007 chat menu lookup left the profile, cart and orders unchanged. This verifies the tested output boundary. It does not demonstrate resistance to arbitrary injected content reaching the model.
-- Chrome verified the public flow at desktop size and navigation at a 390 px mobile viewport. Active orders poll on the orders page. No past-order recommendation memory or chat status push is implemented.
+- Chrome verified the public flow at desktop size and navigation at a 390 px mobile viewport. Active orders poll on the orders page. This public verification predates the Phase 14 memory and chat status changes.
 
 Keep one worker and replica. Protect provider quota and monitor evaluator abuse. Database health, tool execution, browser streaming and model accessibility require separate checks beyond the liveness endpoint.

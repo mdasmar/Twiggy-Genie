@@ -10,6 +10,7 @@ LABELS = {
     "search_restaurants": "Finding restaurants",
     "get_menu": "Checking the menu",
     "view_cart": "Reading your cart",
+    "get_preferences": "Checking your past orders",
     "add_to_cart": "Adding a dish",
     "update_cart": "Updating your cart",
     "preview_order": "Checking your order",

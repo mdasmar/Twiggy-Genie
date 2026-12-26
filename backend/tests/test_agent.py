@@ -36,7 +36,7 @@ def test_real_discovery_validation(live_mcp_url, committed_cart_owner, monkeypat
         async with genie_mcp.connect(create_access_token(committed_cart_owner)) as client:
             tools = await genie_mcp.discover(client)
             assert set(tools) == genie_mcp.APPROVED_TOOLS
-            assert len(tools) == 9
+            assert len(tools) == 10
             schema = genie_mcp.definition(tools["update_cart"])["function"]["parameters"]
             assert "$ref" not in json.dumps(schema)
             assert "allergens" in json.dumps(schema)

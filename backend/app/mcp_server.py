@@ -6,7 +6,7 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field, StringConstraints
-from app import checkout, orders
+from app import checkout, orders, preferences
 from app.cart import (
     CartBudgetExceeded,
     CartDishIneligible,
@@ -137,15 +137,31 @@ OrderID = Annotated[int, Field(strict=True, gt=0, le=2_147_483_647)]
 
 
 @mcp.tool(structured_output=True)
+def get_preferences(
+    ctx: Context,
+    mode: Literal["last", "usual", "recommend", "restaurants"],
+    dinner: bool = False,
+) -> preferences.Preference:
+    """Recall your delivered orders or suggest a currently eligible past basket. Read only."""
+    try:
+        with mcp_user_session(ctx) as (db, user):
+            return preferences.preferences(db, user, mode, dinner)
+    except UnresolvedAllergensError as exc:
+        raise build_allergen_tool_error(exc) from None
+
+
+@mcp.tool(structured_output=True)
 def update_cart(
     ctx: Context,
-    action: Literal["set_quantity", "remove", "replace", "clear", "set_restrictions"],
+    action: Literal["set_quantity", "remove", "replace", "clear", "set_restrictions", "repeat"],
+    order_id: OrderID | None = None,
     dish_id: DishID | None = None,
     quantity: Annotated[int, Field(strict=True, ge=0, le=2_147_483_647)] | None = None,
     replacement_dish_id: DishID | None = None,
     restrictions: CartRestrictionsUpdateRequest | None = None,
 ) -> CartResponse:
     """Set quantity, remove or replace by dish_id, clear items, or set_restrictions.
+    Repeat a delivered order into an empty cart with action repeat and order_id.
     Supply only the action's fields. Omitted restrictions persist. Use allergens=[]
     or budget=null to reset an override. Use view_cart to inspect restrictions.
     """
@@ -154,15 +170,18 @@ def update_cart(
         "remove": {"dish_id"},
         "replace": {"dish_id", "replacement_dish_id"},
         "clear": set(),
+        "repeat": {"order_id"},
         "set_restrictions": {"restrictions"},
     }
-    fields = dict(dish_id=dish_id, quantity=quantity,
+    fields = dict(order_id=order_id, dish_id=dish_id, quantity=quantity,
                   replacement_dish_id=replacement_dish_id, restrictions=restrictions)
     if {key for key, value in fields.items() if value is not None} != required[action]:
         expected = ", ".join(sorted(required[action])) or "no additional fields"
         raise ToolError(f"{action} expects exactly {expected}.")
     try:
         with mcp_user_session(ctx) as (db, user):
+            if action == "repeat":
+                return preferences.repeat_order(db, user.id, order_id)
             if action == "clear":
                 return clear_cart(db, user.id)
             if action == "set_restrictions":

@@ -1,6 +1,7 @@
 import { ApiError } from './api.js'
 
 const labels = {
+  get_preferences: 'Checking your past orders',
   search_restaurants: 'Finding restaurants', get_menu: 'Checking the menu',
   add_to_cart: 'Adding a dish', view_cart: 'Reading your cart', update_cart: 'Updating your cart',
   preview_order: 'Reviewing your order', place_order: 'Submitting approval',
@@ -39,6 +40,10 @@ export async function streamChat(api, message, conversationId, signal, emit) {
   const response = await api.open('/api/chat/stream', {
     method: 'POST', stream: true, signal, body: { message, conversation_id: conversationId },
   })
+  return readEvents(response, emit)
+}
+
+export async function readEvents(response, emit) {
   if (!response.headers.get('content-type')?.startsWith('text/event-stream') || !response.body) {
     throw new Error('Unexpected response')
   }

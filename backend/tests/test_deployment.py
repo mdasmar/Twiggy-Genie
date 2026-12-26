@@ -17,10 +17,28 @@ def test_rest_only_preflight():
         result = client.options("/api/chat/stream", headers=headers)
         assert result.status_code == 200
         assert result.headers["access-control-allow-origin"] == origin
-        for path in ("/health", "/mcp"):
-            assert "access-control-allow-origin" not in client.options(path, headers=headers).headers
+        for path in ("/health/", "/health/details", "/mcp"):
+            response = client.options(path, headers=headers, follow_redirects=False)
+            assert "access-control-allow-origin" not in response.headers
         headers["Origin"] = "https://web.example.com.evil.invalid"
         assert client.options("/api/chat", headers=headers).status_code == 400
+
+
+def test_health_cors_only_allows_configured_origin():
+    origin = "https://web.example.com"
+    wrapped = ApiCors(app, allow_origins=[origin], allow_methods=["GET"])
+    with TestClient(wrapped) as client:
+        for site in (origin, "https://web.example.com.evil.invalid"):
+            headers = {"Origin": site}
+            health = client.get("/health", headers=headers)
+            assert health.status_code == 200 and health.json() == {"status": "ok"}
+            preflight = client.options("/health", headers={
+                **headers, "Access-Control-Request-Method": "GET",
+            })
+            assert preflight.status_code == (200 if site == origin else 400)
+            for response in (health, preflight):
+                allowed = response.headers.get("access-control-allow-origin")
+                assert allowed == (origin if site == origin else None)
 
 
 @pytest.mark.parametrize("value", ["*", "http://outside.example", "https://web.example/path"])

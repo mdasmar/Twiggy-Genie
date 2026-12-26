@@ -35,7 +35,9 @@ def frontend_origins():
 
 class ApiCors(CORSMiddleware):
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and scope["path"].startswith("/api/"):
+        if scope["type"] == "http" and (
+            scope["path"] == "/health" or scope["path"].startswith("/api/")
+        ):
             return await super().__call__(scope, receive, send)
         return await self.app(scope, receive, send)
 

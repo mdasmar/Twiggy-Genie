@@ -87,6 +87,16 @@ Discovery filters eligible dishes. Cart and checkout independently verify direct
 4. Catalogue descriptions are excluded from discovery and model-facing payloads. Tool results are untrusted data. Tool text cannot approve an order. Public recommendations, status and checkout messages use verified facts. Never treat filtering alone as a guarantee against prompt injection.
 5. JSON and streaming share the same turn. POST streaming emits SSE events such as `message_start`, `tool_start`, `tool_result`, `text_delta`, `cart_updated`, `order_preview`, `confirmation_required`, `order_placed`, `error` and `done`. The UI sees tool activity and validated output, not provider reasoning or private references.
 
+### Phase 16.2 · Intent and quantity handling
+
+- Clear hunger requests use authenticated MCP search directly. For more complex hunger requests Genie retains the original words for the model and restricts its tool choice to catalogue search. Deterministic hints preserve recognized food terms and filters.
+- A reference can identify a displayed dish for one turn. A bare reference changes the cart only when it resolves a pending, explicit add. Pending replacements expire on unrelated requests. Conversation state is scoped by authenticated user and conversation ID.
+- Relative edits read the current cart before requesting an exact quantity through `update_cart`. A changed revision invalidates an old selection in a multi-item cart. Each separately submitted increment is a new instruction. Check the cart before repeating a request after a connection problem.
+- Commerce validates the complete proposed total. On budget rejection, MCP can return the total, limit and comparison mode to the authenticated caller. Genie extracts only those fields to explain the shortfall. The tool schemas and REST error message stay unchanged.
+- Checkout phrases request a preview. Approval matching remains deterministic, and the backend revalidates the confirmation and cart at placement.
+
+The rollback point for Phase 16.2 is `a4c049d`. The official evaluation above remains historical.
+
 ## Confirmation and transaction boundaries
 
 ```mermaid

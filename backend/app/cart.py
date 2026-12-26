@@ -81,7 +81,13 @@ def get_eligible_cart_dish(
 
 
 class CartBudgetExceeded(ValueError):
-    """The proposed cart total exceeds the active budget."""
+    """Keep the public REST error stable and the rejected quote available to MCP."""
+
+    def __init__(self, total, limit, under):
+        super().__init__("Cart total exceeds the active budget")
+        self.total = total
+        self.limit = limit
+        self.under = under
 
 
 def validate_cart_budget(cart: Cart | None, user: User, total: int) -> None:
@@ -90,7 +96,7 @@ def validate_cart_budget(cart: Cart | None, user: User, total: int) -> None:
     if not is_price_within_budget(
         total, user.default_budget, requested_budget=current_budget, under=under
     ):
-        raise CartBudgetExceeded("Cart total exceeds the active budget")
+        raise CartBudgetExceeded(total, current_budget or user.default_budget, under)
 
 
 class CartRestaurantConflict(ValueError):
@@ -402,7 +408,7 @@ def validate_cart_restrictions(
     if not is_price_within_budget(
         total, owner.default_budget, requested_budget=budget, under=under
     ):
-        raise CartBudgetExceeded("Cart total exceeds the active budget")
+        raise CartBudgetExceeded(total, budget or owner.default_budget, under)
 
 
 def update_cart_restrictions(

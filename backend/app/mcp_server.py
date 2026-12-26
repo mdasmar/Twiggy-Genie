@@ -195,6 +195,9 @@ def update_cart(
             if action == "remove":
                 quantity = 0
             return update_cart_item_quantity(db, user.id, dish_id, quantity)
+    except CartBudgetExceeded as exc:
+        mode = "under" if exc.under else "up to"
+        raise ToolError(f"{exc}: {exc.total}, {mode} {exc.limit}.") from None
     except UnresolvedAllergensError as exc:
         raise build_allergen_tool_error(exc) from None
     except CART_ERRORS as exc:

@@ -13,22 +13,37 @@ DISH = re.compile(r"(?:(?:chicken|egg|paneer|prawn|fish|mutton|mushroom|cheese|t
                   r"(?:fried rice|biryani|curry|dosa|noodles|soup|pizza|burger|sandwich|salad|pasta)")
 
 
-def generic_food(text):
-    """Only route unconstrained hunger requests. Leave qualifiers intact for normal parsing."""
-    words = set(text.strip(" ?!").replace("’", "'").replace(",", " ").split())
-    words = {re.sub(r"([ah])\1+", r"\1", word) for word in words}
-    english = {"i", "i'm", "im", "am", "we", "are", "hungry", "eat", "need", "want", "to",
-               "show", "me", "us", "give", "find", "please", "some", "something", "anything",
-               "good", "nice", "tasty", "food", "meal", "what", "can", "could", "you", "suggest",
-               "recommend", "really", "very", "get", "options", "for", "a", "right", "now"}
-    hindi = {"kuch", "koi", "khane", "khana", "kha", "ka", "ko", "dikhao", "dikha", "do",
-             "hai", "bhook", "bhookh", "bhukh", "bhuk", "lagi", "lag", "rahi", "mujhe", "acha",
-             "achha", "karo", "mein", "me", "kya", "sakta", "sakti", "hu", "hun", "batao"}
-    if not words <= english | hindi:
-        return False
-    return bool(words & {"hungry", "eat", "bhook", "bhookh", "bhukh", "bhuk", "khane", "khana", "kha"}
-                or words & {"show", "suggest", "recommend", "find", "give", "dikhao", "batao"}
-                and words & {"food", "meal", "kuch", "koi"})
+HUNGER = set("hungry starving famished ravenous peckish eat bhook bhookh bhukh bhuk khane khana kha khila".split())
+REQUEST = set("suggest recommend find get show dikhao batao give having".split())
+OPEN_ENDED = set("something anything kuch koi meal food".split())
+FILLER = set("""
+    i i'm im am we are me us you a an some need want would could can to what for like feel feeling available
+    tasty good nice really very options please right now yar kuchh bahut bohot bhi achha acha accha mann
+    ka ko dikha do hai hain laga lagi lag rahi raha mujhe karo kar mein kya sakta sakti hu hun um uh hey
+""".split())
+
+
+def food_tokens(text):
+    for word in text.strip(" ?!").replace("’", "'").replace(",", " ").split():
+        yield word, re.sub(r"([ah])\1+", r"\1", word)
+
+
+def food_words(text):
+    """Retain original spelling for possible dish names, restrictions and prices."""
+    filler = HUNGER | REQUEST | OPEN_ENDED | FILLER
+    return [word for word, normalized in food_tokens(text) if normalized not in filler]
+
+
+def food_intent(text):
+    """Recognize hunger first. Unknown words require interpretation with the original context."""
+    words = {normalized for _, normalized in food_tokens(text)}
+    if words & {"add", "remove", "order", "cart", "cancel", "checkout", "replace", "usual", "repeat"}:
+        return None
+    if not (words & HUNGER or (words & REQUEST and words & OPEN_ENDED)):
+        return None
+    if words - HUNGER - REQUEST - OPEN_ENDED - FILLER:
+        return "scoped"
+    return "generic"
 
 
 def search_hints(message):

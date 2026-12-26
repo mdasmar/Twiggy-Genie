@@ -10,7 +10,17 @@ POSITIONS = {**ORDINALS, **NUMBERS, "pehla": 1, "pahla": 1, "pehli": 1, "pahli":
              "teesri": 3, "chautha": 4, "chauthi": 4, "paanchva": 5, "paanchvi": 5}
 
 
+SAME = {"wahi wala", "wohi wala", "same one", "that one", "usko", "jo pehle dikhaya tha",
+        "previous option", "the same one", "the previous option"}
+
+
+def replacement_reply(text):
+    return (not text.endswith("?") and
+            (text.startswith("with ") or text.removeprefix("the ").removesuffix(" one") in ORDINALS))
+
+
 def position(text):
+    text = re.sub(r" (?:wala|wali) (option|item|dish|choice)$", r" \1", text)
     match = re.fullmatch(
         r"(?:the )?(?:(?:option|item|dish|choice) )?(?:number )?#?\s*"
         r"(\d{1,3}|[a-z]+)(?: (?:one|option|item|dish|choice|wala|wali))?", text
@@ -31,7 +41,11 @@ def label(dish, choices):
     return f'{name} at {restaurant} - Rs. {dish["price"]}{suffix}'
 
 
-def clarification_choice(text, choices):
+def clarification_choice(text, choices, selected=None):
+    if text in SAME:
+        if len(choices) == 1 and not selected:
+            return choices[0]
+        return next((dish for dish in choices if dish["id"] == selected), None)
     index = position(text)
     if index is not None:
         return choices[index - 1] if 1 <= index <= len(choices) else None
@@ -60,6 +74,6 @@ def resume_add(text, state):
     choices, quantity, deadline = pending
     if choices != state.choices or monotonic() >= deadline:
         return None
-    choice = clarification_choice(text, choices)
+    choice = clarification_choice(text, choices, state.selected)
     if choice:
         return f'add {quantity} {choice["id"].lower()}'

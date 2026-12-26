@@ -18,7 +18,9 @@ class Approval:
 
 PREVIEW = re.compile(
     r"(?:please )?(?:check ?out|(?:place|preview|confirm|submit|show) (?:my |the |this )?order"
-    r"|order preview|order now|place it|preview)(?: please)?"
+    r"|order preview|order now|place it|preview|order (?:this|it)|book (?:it|this)"
+    r"|proceed (?:to checkout|with (?:my |the )?order)|let['’]?s order"
+    r"|(?:mera )?(?:order|checkout) (?:kar do|kardo|karo|lagao))(?: please)?"
 )
 APPROVE = {"yes", "yes please", "yes, please", "yes confirm", "yes, confirm", "confirm", "i confirm"}
 SECOND = {"confirm again", "yes, confirm again", "yes confirm again"}

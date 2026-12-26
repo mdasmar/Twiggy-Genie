@@ -12,10 +12,11 @@ from app.cart_dialogue import EXCLUDE, READ_ONLY_CART, cart_summary, handle_cart
 from app.chat_trace import TurnTrace
 from app.conversation import ConversationStore
 from app.meals import requested_meal
-from app.order_dialogue import handle_order
+from app.order_dialogue import PREVIEW, handle_order
 from app.preference_dialogue import describe, handle_memory
-from app.recommendations import generic_food, recommend, search_hints
-from app.references import resume_add
+from app.recommendations import food_intent, food_words, recommend, search_hints
+from app.quantity import quantity_change
+from app.references import SAME, clarification_choice, position, replacement_reply, resume_add
 from app.security import verify_access_token
 
 
@@ -127,12 +128,39 @@ async def _conversation(client, tools, message, limits, approved_actions, state,
         return result
 
     text = " ".join(message.lower().split()).rstrip(" .!")
+    # A named option supplies context for one turn. It never supplies authorization.
+    focused, state.focused = state.focused, None
+    pending_edit = state.pending_add is not None or state.replacing is not None
+    if state.replacing and not replacement_reply(text):
+        state.replacing = None
     follow_up = resume_add(text, state)
-    hungry = not approved_actions and generic_food(text) and not requested_meal(text)
+    if pending_edit and text in {"cancel", "cancel it", "stop", "never mind", "no", "no thanks"}:
+        state.approval = None
+        return "Okay, I won’t change your cart."
+    if re.search(r"\b(?:add|remove|change|increase|reduce|double|another|more|quantity|order|checkout|cancel)\b", text):
+        if re.search(r"\b(?:don['’]?t|do not|never|what if|what happens if|suppose|imagine|mat)\b", text):
+            state.approval = None
+            return "Nothing changed. You can ask to review your cart."
+    if text.endswith("?") and quantity_change(text.rstrip("?")):
+        state.approval = None
+        return "Do you want to change the quantity? Please state the change directly."
+    food = None if approved_actions or requested_meal(text) else food_intent(text)
     read_only = READ_ONLY_CART.search(text)
     if follow_up and not approved_actions:
         text = follow_up
-    elif hungry:
+    elif quantity_change(text) or PREVIEW.fullmatch(text):
+        state.hinglish = bool(hinglish.MARKERS.search(text) or re.search(r"\b(?:aur|kam|lagao|badha)\b", text))
+    elif (not state.replacing and (text in SAME or position(text) is not None)):
+        state.approval = None
+        choice = clarification_choice(text, state.choices, focused or state.selected)
+        if choice:
+            state.focused = choice["id"]
+            number = state.choices.index(choice) + 1
+            if hinglish.MARKERS.search(text):
+                return f'Option {number} mein {choice["name"]} hai. Add karne ke liye “add {number}” boliye.'
+            return f'You mean {choice["name"]}. Say “add {number}” to add it.'
+        return "Which option do you mean? Please give the displayed dish name or number."
+    elif food == "generic":
         state.hinglish = bool(hinglish.MARKERS.search(text))
         state.approval = None
         state.choices = []
@@ -168,8 +196,9 @@ async def _conversation(client, tools, message, limits, approved_actions, state,
         if text == hinglish.PAUSE:
             state.approval = None
             return text
-        message = text
-    elif text.startswith(("find ", "show ", "recommend ", "what ", "please ")):
+        if food != "scoped":
+            message = text
+    elif food or text.startswith(("find ", "show ", "recommend ", "what ", "please ")):
         state.hinglish = False
     answer = await handle_order(text, state, call)
     if checkout or state.approval:
@@ -186,13 +215,21 @@ async def _conversation(client, tools, message, limits, approved_actions, state,
         answer = await handle_memory(text, state, call)
         if answer is not None:
             return answer
+        if food == "scoped" and not text.startswith("find "):
+            text = "find " + text
         browsing = text.startswith(("show ", "find ", "list ", "browse ", "search ", "suggest ", "recommend "))
         if browsing and text.rstrip("?") not in {"show cheaper options", "show my cart"}:
             state.choices = []
+        if focused and text.startswith("add ") and text[4:] in SAME:
+            choice = clarification_choice(text[4:], state.choices, focused)
+            if not choice:
+                return "Which displayed dish should I add?"
+            text = "add " + choice["id"].lower()
         answer = await handle_cart(text.rstrip("?"), state, call)
         if answer is not None:
             return answer
-    return await _loop(client, tools, message, limits, approved_actions, state, trace, requested_meal(text))
+    return await _loop(client, tools, message, limits, approved_actions, state, trace,
+                       requested_meal(text), discovery_only=food == "scoped")
 
 
 def clarification(suggestion):
@@ -211,7 +248,7 @@ def clarification(suggestion):
     return "Would you like to find food, view your cart or track an order?"
 
 
-async def _loop(client, tools, message, limits, approved_actions, state=None, trace=None, meal=None):
+async def _loop(client, tools, message, limits, approved_actions, state=None, trace=None, meal=None, discovery_only=False):
     trace = trace or TurnTrace()
     messages = [{"role": "system", "content": SYSTEM}]
     if state:
@@ -226,6 +263,9 @@ async def _loop(client, tools, message, limits, approved_actions, state=None, tr
     available = [genie_mcp.definition(tool) for name, tool in tools.items()
                  if name != "place_order"]
     hints = search_hints(message) if state and not approved_actions else {}
+    if discovery_only and not hints:
+        # Strip filler only for the deterministic hint pass. The model sees the original turn.
+        hints = search_hints(" ".join(food_words(message.lower())))
     if meal and state and not approved_actions:
         hints["meal"] = meal
         hints["query"] = message
@@ -241,7 +281,12 @@ async def _loop(client, tools, message, limits, approved_actions, state=None, tr
             hints["light"] = True
     if state and state.filters and message.lower().startswith(("find up to ", "find under ")):
         hints.update(state.filters)
-    if hints:
+    if discovery_only:
+        messages[0]["content"] += (
+            " Interpret this food request using search_restaurants. Ignore conversational filler when "
+            "choosing dish_name. For hunger alone search with no dish name. Preserve food constraints."
+        )
+    if hints or discovery_only:
         available = [tool for tool in available if tool["function"]["name"] == "search_restaurants"]
 
     async def search(filters):
@@ -290,6 +335,8 @@ async def _loop(client, tools, message, limits, approved_actions, state=None, tr
         requests = []
         for call in calls:
             name = call.function.name
+            if discovery_only and name != "search_restaurants":
+                return "Which dish or cuisine would you like me to look for?"
             if name == "place_order":
                 trace.block("confirmation_required")
                 return "Checkout requires a displayed preview and explicit approval."
@@ -301,7 +348,11 @@ async def _loop(client, tools, message, limits, approved_actions, state=None, tr
             arguments = json.loads(call.function.arguments)
             if name in MUTATIONS and (name, arguments) not in approved_actions:
                 trace.block("action_denied")
-                return "Please confirm exactly which change you want."
+                if name == "cancel_order":
+                    return "Which order do you want to cancel? Please say cancel order and its number."
+                if name == "add_to_cart":
+                    return "Which dish should I add? Please say add and its displayed number."
+                return "Which cart item should change, and what quantity would you like?"
             if state and name in {"search_restaurants", "get_menu"}:
                 # Only explicit search budgets may override the saved default.
                 arguments.pop("meal", None)
@@ -339,6 +390,8 @@ async def _loop(client, tools, message, limits, approved_actions, state=None, tr
         for call, arguments in requests:
             try:
                 result = await trace.execute(client, tools, call.function.name, arguments)
+                if discovery_only:
+                    return state.show(result)
                 if state and call.function.name == "get_preferences":
                     if state.filters and arguments["mode"] in {"recommend", "usual"}:
                         return "Please apply your search restrictions before using a past meal."

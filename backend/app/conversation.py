@@ -13,6 +13,8 @@ class Conversation:
     history: list[dict] = field(default_factory=list)
     choices: list[dict] = field(default_factory=list)
     selected: str | None = None
+    selected_revision: int | None = None
+    focused: str | None = None
     restaurant: str | None = None
     order_id: int | None = None
     approval: Approval | None = field(default=None, repr=False)
@@ -23,6 +25,11 @@ class Conversation:
     pending: dict = field(default_factory=dict)
     hinglish: bool = False
     touched: float = field(default_factory=monotonic)
+
+    def selected_for(self, cart):
+        if self.selected_revision is not None and self.selected_revision != cart["revision"]:
+            return None
+        return self.selected
 
     def remember(self, message, answer, turns):
         self.history.extend([
@@ -58,6 +65,7 @@ class Conversation:
                 unique.append(dish)
             names.add(key)
         self.pending_add = None
+        self.focused = None
         self.choices = (unique + variants)[:5]
         if not self.choices:
             self.restaurant = None
@@ -83,6 +91,7 @@ class ConversationStore:
             if owner == user_id:
                 state.approval = None
                 state.pending_add = None
+                state.focused = None
 
     @contextmanager
     def acquire(self, user_id, conversation_id):

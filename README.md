@@ -127,6 +127,16 @@ The historical public checks below predate these features. The 85% figure belong
 
 To check locally, run `uv run --env-file .env.test python -m pytest -q tests/test_bonus.py tests/test_recommendations.py` from `backend/` with isolated Neon. From `frontend/`, run `npm test` and `npm run build`. The focused run passed 65 backend tests and 37 frontend tests. Three live Groq searches used authenticated MCP. Local Chrome checks at 1440 and 390 pixels used simulated recognition, including denial and cancellation. Native synthesis reported playback start. Physical microphone accuracy and audible output still need device checks.
 
+## Phase 16.2 · Conversational ordering
+
+Try “Bhookh laga hai kuch khane ko batao” or “Anything to eat”. Genie uses authenticated catalogue search for simple requests and the existing model gateway for more flexible language. “First wala” identifies an option. “Usko add karo” can add that option on the next turn.
+
+“Add option 2” selects the second recommendation. “Make it two” sets the quantity to two. “Ek aur add karo” increases the current quantity by one. When the cart has several dishes and the selection is unclear, Genie asks which dish to change. If a quantity increase exceeds the budget, the reply uses the rejected total and limit from the backend. The cart stays unchanged.
+
+“Order kar do” opens a preview. Only an explicit approval of a valid preview can place an order. Totals above ₹2,000 need a second approval. See [routing and fallback](ARCHITECTURE.md#genie-turns-and-fallback) for the safeguards.
+
+**Release verification.** The Phase 16.2 run passed 410 targeted backend tests, including isolated Neon and authenticated MCP checks, and all 38 frontend tests. The production frontend build succeeded. The 77.5% benchmark below belongs to Phase 16. No new official benchmark was run for this release.
+
 ## Historical public checks · Phase 12
 
 On 26 December 2026, disposable accounts exercised the deployed React app, Railway API, Genie and all nine tools via the official MCP client. These checks are separate from [the original 40-case evaluation](#live-evaluation). They do not change the benchmark score.

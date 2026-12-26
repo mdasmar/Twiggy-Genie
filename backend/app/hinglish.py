@@ -1,7 +1,7 @@
 """Normalize only user input. Approval and edit grammars must match the whole turn."""
 import re
 
-from app.references import ORDINALS, position
+from app.references import ORDINALS, SAME, position
 
 MARKERS = re.compile(
     r"\b(?:kuchh*|bh(?:oo|u+)kh?|khaa?ne|koi|mujhe|mera|meri|mere|mujhko|chahiye|dikha\w*|karo|karna|kardo|wala|wali|"
@@ -51,6 +51,8 @@ def normalize(text):
         return "no " + restriction[1] if restriction else PAUSE
     selection = re.fullmatch(r"(.+?) (?:cart mein )?add (?:karo|kar do|kardo|karna)", text)
     if selection:
+        if selection[1] in SAME:
+            return "add " + selection[1]
         index = position(selection[1])
         if index in ORDINALS.values():
             return "add the " + list(ORDINALS)[index - 1] + " one"

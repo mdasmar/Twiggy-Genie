@@ -4,7 +4,8 @@ import re
 from time import monotonic
 
 from app.genie_mcp import ToolFailure
-from app.references import NUMBERS, ORDINALS, clarification_choice, position
+from app.quantity import change_quantity, quantity_change
+from app.references import NUMBERS, clarification_choice, position, replacement_reply
 
 
 NUTS = "Do you mean peanuts, tree nuts, or both?"
@@ -121,9 +122,10 @@ async def handle_cart(text, state, call):
         return cart_summary(result)
     if text in {"what is my total", "what's my total", "show my cart", "view cart", "my cart"}:
         return cart_summary(await call("view_cart", {}))
-    if text.startswith("remove "):
+    change = quantity_change(text)
+    if text.startswith("remove ") and not change:
         cart = await call("view_cart", {})
-        item = resolve(text[7:], cart["items"], selected=state.selected)
+        item = resolve(text[7:], cart["items"], selected=state.selected_for(cart))
         result = await call("update_cart", {"action": "remove", "dish_id": item["dish_id"]})
         state.selected = None
         return cart_summary(result)
@@ -173,20 +175,11 @@ async def handle_cart(text, state, call):
             return "The spice level is unspecified. Which dish should I compare against?"
         return state.show(menu, milder=anchor["spice_level"])
 
-    quantity = re.fullmatch(r"make (?:it|that) (\d{1,6}|one|two|three|four|five)", text)
-    if quantity or text == "add another one":
-        cart = await call("view_cart", {})
-        item = resolve("it", cart["items"], selected=state.selected)
-        count = item["quantity"] + 1
-        if quantity:
-            value = quantity[1]
-            count = NUMBERS[value] if value in NUMBERS else int(value)
-        result = await call("update_cart", {"action": "set_quantity",
-                                          "dish_id": item["dish_id"], "quantity": count})
-        state.selected = item["dish_id"] if count else None
-        return cart_summary(result)
+    if change:
+        result = await change_quantity(change, state, call)
+        return cart_summary(result) if isinstance(result, dict) else result
 
-    if state.replacing and (text.startswith("with ") or text.removeprefix("the ").removesuffix(" one") in ORDINALS):
+    if state.replacing and replacement_reply(text):
         target, revision = state.replacing
         cart = await call("view_cart", {})
         if cart["revision"] != revision:
@@ -197,7 +190,7 @@ async def handle_cart(text, state, call):
     if text.startswith(("replace ", "swap ")):
         parts = re.split(r" (?:with|for) ", text.split(" ", 1)[1], maxsplit=1)
         cart = await call("view_cart", {})
-        item = resolve(parts[0], cart["items"], selected=state.selected)
+        item = resolve(parts[0], cart["items"], selected=state.selected_for(cart))
         if len(parts) == 1:
             state.replacing = (item["dish_id"], cart["revision"])
             return "Which dish should replace it?"
@@ -215,7 +208,7 @@ async def handle_cart(text, state, call):
         if re.fullmatch(r"d\d{4}", reference):
             choice = {"id": reference.upper()}
         else:
-            choice = clarification_choice(reference.removeprefix("the "), state.choices)
+            choice = clarification_choice(reference.removeprefix("the "), state.choices, state.selected)
             if not choice:
                 if state.choices and quantity > 0:
                     state.pending_add = ([dish.copy() for dish in state.choices], quantity, monotonic() + 120)
@@ -225,5 +218,6 @@ async def handle_cart(text, state, call):
     else:
         return None
     state.selected = choice["id"]
+    state.selected_revision = result.get("revision")
     state.restaurant = result["restaurant_id"]
     return cart_summary(result)

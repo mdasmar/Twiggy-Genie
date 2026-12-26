@@ -1,6 +1,7 @@
 """Per-turn access to the authenticated Twiggy MCP server."""
 
 import os
+import re
 from urllib.parse import urlsplit
 
 from jsonschema import Draft202012Validator
@@ -74,8 +75,14 @@ def definition(tool) -> dict:
     }}
 
 
+BUDGET_QUOTE = re.compile(r"Cart total exceeds the active budget: (\d{1,20}), (under|up to) (\d{1,12})\.")
+
+
 def safe_error(result) -> str:
     text = getattr(result.content[0], "text", "") if result.content else ""
+    quote = BUDGET_QUOTE.search(text)
+    if quote:
+        return quote[0]
     for reason in (
         "Clarify nuts as peanut, tree_nut or both.",
         "The catalogue lacks data for some requested allergens.",

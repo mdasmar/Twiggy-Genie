@@ -24,6 +24,7 @@ from app.cart import (
 from app.discovery import UnresolvedAllergensError
 from app.discovery import get_menu_for_user
 from app.discovery import search_restaurants_for_user
+from app.meals import Meal
 from app.mcp_auth import mcp_user_session
 from app.schemas import AdditionalConfirmationResponse, OrderPlacementResponse
 from app.schemas import CartResponse, CartRestrictionsUpdateRequest, CartViewResponse
@@ -66,15 +67,16 @@ def search_restaurants(
     budget: Annotated[int, Field(gt=0)] | None = None,
     under: bool = False, spicy_only: bool = False,
     max_eta_minutes: Annotated[int, Field(gt=0)] | None = None,
+    meal: Meal | None = None, light: bool = False,
 ) -> RestaurantSearchResult:
-    """Search open restaurants and eligible dishes using the user's preferences and filters."""
+    """Search open restaurants and eligible dishes using saved filters. Optional meal ranks currently open choices."""
     try:
         with mcp_user_session(ctx) as (db, user):
             return search_restaurants_for_user(
                 db, user, city=city, cuisine=cuisine, min_rating=min_rating,
                 dish_name=dish_name, diet=diet, exclude_allergen=exclude_allergen,
                 budget=budget, under=under, spicy_only=spicy_only,
-                max_eta_minutes=max_eta_minutes,
+                max_eta_minutes=max_eta_minutes, meal=meal, light=light,
             )
     except UnresolvedAllergensError as exc:
         raise build_allergen_tool_error(exc) from None

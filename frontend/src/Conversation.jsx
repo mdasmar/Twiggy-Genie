@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Speaker } from './Voice.jsx'
 import { Receipt, Approval, Placed } from './Checkout.jsx'
 import { approvalMessage } from './orders.js'
 import { LoaderCircle } from 'lucide-react'
@@ -69,7 +70,7 @@ export function useChat(api, refreshCart, revision, profile) {
   return { ...tracking, turns, busy, revision, profile, send, reset, stop: () => active.current?.abort() }
 }
 
-export default function Conversation({ turns, updates, offline, busy, revision, profile, send, blocked }) {
+export default function Conversation({ voice, turns, updates, offline, busy, revision, profile, send, blocked }) {
   const feed = useRef(null)
   const following = useRef(true)
   useEffect(() => { following.current = true }, [turns.at(-1)?.id])
@@ -85,7 +86,9 @@ export default function Conversation({ turns, updates, offline, busy, revision, 
     {turns.map((turn, index) => {
       const { id, message, text, tools, issue, preview, approval, placed } = turn
       const pending = busy && index === turns.length - 1
-      const dishes = !pending && !issue && recommendationLines(text, tools)
+      const start = text.indexOf('\n1. ')
+      const heading = start < 0 ? '' : text.slice(0, start)
+      const dishes = !pending && !issue && recommendationLines(text.slice(start + 1), tools)
       const running = tools.find(tool => tool.outcome === 'Running')
       return <article key={id} className="turn">
         <p className="question" aria-label="You">{message}</p>
@@ -106,13 +109,15 @@ export default function Conversation({ turns, updates, offline, busy, revision, 
             {preview && <Receipt order={preview} />}
             {placed && <Placed order={placed} />}
             {!preview && !placed && <div aria-live="polite" aria-busy={pending}>
+              {dishes && heading && <p>{heading}</p>}
               {dishes ? <ol className="picks" aria-label="Recommended dishes">
                 {dishes.map(row => <li key={row}>{row}</li>)}
               </ol> : <p>{text}</p>}
             </div>}
             {approval && !issue && !pending && !placed && index === turns.length - 1 &&
-              <Approval {...approval} disabled={blocked} stale={turn.revision !== revision || turn.profile !== profile}
+              <Approval {...approval} disabled={blocked || voice?.listening} stale={turn.revision !== revision || turn.profile !== profile}
                 accept={() => send(approvalMessage(approval.stage))} reject={() => send('no')} />}
+            {!pending && <Speaker turn={turn} voice={voice} />}
             {issue && <p role="alert" className="issue">{issue}</p>}
           </div>
         </div>

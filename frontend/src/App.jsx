@@ -6,6 +6,8 @@ import {
   SlidersHorizontal, Sparkles, Timer, Wallet, X,
 } from 'lucide-react'
 import { publicApi } from './api.js'
+import { useVoice, VoiceControls } from './Voice.jsx'
+import { currentMeal } from './meal.js'
 import Conversation, { useChat } from './Conversation.jsx'
 import Basket, { useCart } from './Cart.jsx'
 import Orders from './Orders.jsx'
@@ -23,15 +25,15 @@ const pages = [
   { path: '/profile', label: 'Profile & preferences', icon: SlidersHorizontal },
 ]
 
-const prompts = [
+const prompts = meal => [
   { icon: Flame, title: 'Spicy & vegetarian', subtitle: 'Under ₹300', tone: 'coral',
     text: 'Find spicy vegetarian food under Rs. 300.' },
   { icon: Timer, title: 'Quick delivery', subtitle: 'Within 30 minutes', tone: 'blue',
     text: 'Show restaurants delivering within 30 minutes.' },
-  { icon: Leaf, title: 'Jain-friendly', subtitle: 'Dinner ideas', tone: 'green',
-    text: 'Recommend a Jain-friendly dinner.' },
-  { icon: Wallet, title: 'Budget picks', subtitle: 'Under ₹500', tone: 'gold',
-    text: 'Find something under Rs. 500.' },
+  { icon: Leaf, title: meal + ' picks', subtitle: 'Jain-friendly', tone: 'green',
+    text: 'Recommend Jain-friendly ' + meal.toLowerCase() + ' options.' },
+  { icon: Wallet, title: 'Under ₹500', subtitle: meal + ' ideas', tone: 'gold',
+    text: 'Find ' + meal.toLowerCase() + ' under Rs. 500.' },
 ]
 
 function Connection() {
@@ -110,8 +112,14 @@ function Cart({ shop, onClose }) {
 function Welcome({ draft, onChange, input, chat, blocked }) {
   const { profile } = useSession()
   const [notice, setNotice] = useState('')
+  const [meal, setMeal] = useState(currentMeal)
+  useEffect(() => {
+    const timer = setInterval(() => setMeal(currentMeal()), 60000)
+    return () => clearInterval(timer)
+  }, [])
+  const voice = useVoice(chat, draft, edit)
   function submit() {
-    if (!profile || blocked || chat.busy || !draft.trim()) return
+    if (!profile || blocked || voice.listening || chat.busy || !draft.trim()) return
     chat.send(draft.trim())
     edit('')
     input.current.focus()
@@ -131,13 +139,13 @@ function Welcome({ draft, onChange, input, chat, blocked }) {
   }
   const hasThread = chat.turns.length || chat.updates.length || chat.offline.length
   return <div className={hasThread ? 'assistant chatting' : 'assistant'}>
-    {hasThread ? <Conversation {...chat} blocked={blocked} /> : <section className="welcome" aria-labelledby="greeting">
+    {hasThread ? <Conversation voice={voice} {...chat} blocked={blocked} /> : <section className="welcome" aria-labelledby="greeting">
       <img className="hero" src={bowl} alt="" width="220" height="153" />
       <h2 id="greeting">What are you <em>craving?</em></h2>
       <p>Pick an idea or write your own food request.</p>
       <div className="suggestions">
-        {prompts.map(({ icon: Icon, title, subtitle, tone, text }) =>
-          <button className="suggestion" key={title} onClick={() => {
+        {prompts(meal).map(({ icon: Icon, title, subtitle, tone, text }) =>
+          <button className="suggestion" disabled={voice.listening} key={title} onClick={() => {
             edit(text)
             input.current.focus()
           }}>
@@ -149,8 +157,9 @@ function Welcome({ draft, onChange, input, chat, blocked }) {
       </div>
     </section>}
     <div className="composer-area">
+      {profile && <VoiceControls voice={voice} busy={chat.busy || blocked} />}
       <div className="composer">
-        <textarea ref={input} rows={2} maxLength={2000} aria-label={profile ? 'Message Genie' : 'Food request draft'}
+        <textarea readOnly={voice.listening} ref={input} rows={2} maxLength={2000} aria-label={profile ? 'Message Genie' : 'Food request draft'}
           onKeyDown={event => {
             if (profile && event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault()
@@ -159,20 +168,20 @@ function Welcome({ draft, onChange, input, chat, blocked }) {
           }}
           value={draft} onChange={event => edit(event.target.value)}
           placeholder="Describe a dish, budget or dietary preference…" />
-        {draft && <button className="icon" aria-label="Clear request" onClick={() => {
+        {draft && !voice.listening && <button className="icon" aria-label="Clear request" onClick={() => {
           edit('')
           input.current.focus()
         }}><X size={18} /></button>}
         {chat.busy ? <button className="primary copy" onClick={chat.stop} aria-label="Stop response">
           <Square size={17} fill="currentColor" />
-        </button> : profile ? <button className="primary copy" disabled={blocked || !draft.trim()} onClick={submit}
+        </button> : profile ? <button className="primary copy" disabled={blocked || voice.listening || !draft.trim()} onClick={submit}
           aria-label="Send message"><Send size={19} /></button> :
         <button className="primary copy" disabled={!draft.trim()} onClick={copyDraft}
           aria-label="Copy request" title="Copy request">
           {notice === 'Request copied' ? <Check size={19} /> : <Copy size={19} />}
         </button>}
       </div>
-      <small role="status">{notice || (profile ? 'Enter to send · Shift + Enter for a new line' : 'Guest mode · Draft and copy a request before signing in.')}</small>
+      <small role="status">{notice || voice.status || (profile ? 'Enter to send · Shift + Enter for a new line' : 'Guest mode · Draft and copy a request before signing in.')}</small>
     </div>
   </div>
 }

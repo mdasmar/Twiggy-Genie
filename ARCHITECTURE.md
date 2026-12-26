@@ -35,6 +35,14 @@ React opens `GET /api/orders/{order_id}/events` with bearer authentication using
 
 The client tracks active IDs from authenticated order history on refresh and receives new IDs from confirmed placement events. It retries interrupted streams with capped backoff, ignores duplicate statuses and aborts on unmount. Cards show the latest observation. Reconnection restores current status without replaying missed intermediate transitions. The simulator and My orders polling are unchanged.
 
+## Phase 15 · Local conversational extensions
+
+**Language and authorization.** The conversation stores a language hint. `hinglish.py` normalizes scoped vocabulary, references, negation and numeric bounds on user input. Explicit commands reuse the existing cart, memory and approval handlers. A whole-turn match is required for a Hinglish approval. The provider never translates an answer into a placement authorization. Unresolved or mixed approvals stop the pending approval. Responses wrap verified catalogue rows and retain exact names, prices and status values.
+
+**Time.** `meals.py` shares the Asia/Kolkata clock with dinner preference memory. Explicit meal language takes precedence over current time. The MCP search accepts optional `meal` (breakfast, lunch, snacks, dinner or late night) and `light`. For meal searches, the authenticated delivery city, existing restrictions, open flag and opening interval all apply before ranking and result limits. Overnight windows use either side of midnight. Name matches add one ranking point and requested light cues add two. Equal scores use higher catalogue rating, shorter preparation and stable dish ID. Restaurants follow their best eligible dish. The existing result limits still apply. No match for a meal category allows other eligible options. An empty eligible set stays empty.
+
+**Voice.** The browser starts recognition from a user gesture. The only recognition result destination is the editable composer. Cancellation and unmount discard late results. Explicit submission uses the same authenticated SSE chat endpoint. Only finished assistant text is eligible for speech playback, separate from tool activity and private checkout state. Browser speech services are optional. There is no audio upload endpoint, new database, translation provider or speech dependency.
+
 ## Identity and isolation
 
 - Registration stores Argon2 hashes. Login checks a regular account and issues a signed, expiring JWT. Each evaluation-token call creates a separate profile without login credentials.

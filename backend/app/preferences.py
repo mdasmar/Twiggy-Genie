@@ -1,6 +1,8 @@
 """Owner-scoped order memory. Only delivered receipts contribute evidence."""
 from collections import Counter
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime
+
+from app.meals import meal_at
 
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -32,9 +34,8 @@ def completed(db, owner_id, dinner=False):
         .options(selectinload(Order.items)).order_by(Order.placed_at.desc(), Order.id.desc())
     )
     now = datetime.now(UTC)
-    india = timezone(timedelta(hours=5, minutes=30))
     return [o for o in history if orders.get_order_status(o, now) == "DELIVERED"
-            and (not dinner or 18 <= o.placed_at.astimezone(india).hour < 23)]
+            and (not dinner or meal_at(o.placed_at) == "dinner")]
 
 
 def rank(history, mode):

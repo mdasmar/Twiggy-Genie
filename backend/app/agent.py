@@ -6,10 +6,11 @@ import os
 
 from pydantic import BaseModel, Field, ValidationError
 
-from app import genie_mcp, llm, providers
+from app import genie_mcp, hinglish, llm, providers
 from app.cart_dialogue import cart_summary, handle_cart
 from app.chat_trace import TurnTrace
 from app.conversation import ConversationStore
+from app.meals import requested_meal
 from app.order_dialogue import handle_order
 from app.preference_dialogue import describe, handle_memory
 from app.recommendations import recommend, search_hints
@@ -21,6 +22,7 @@ sessions = ConversationStore()
 
 SYSTEM = """You are Twiggy Genie, a concise food ordering assistant. Search and compare
 dishes, inspect menus, manage carts, preview orders and track deliveries using tools.
+Interpret English and Romanized Hindi. Never infer approval from translations.
 Use only current tool facts for names, prices, availability, ETA, cart and order status.
 Respect diet, allergens, delivery city and strict or inclusive budgets. Never weaken
 restrictions. Ask one brief question if preferences, restrictions or references are unclear.
@@ -92,6 +94,7 @@ async def run_turn(message: str, token: str, *, conversation_id="default", appro
                     # Cancellation, timeout or disconnection may leave the outcome unknown.
                     state.approval = None
                     raise
+                answer = hinglish.localize(answer, state)
                 if state.approval is None:
                     state.remember(message, answer, limits.history_turns)
                 return answer
@@ -122,6 +125,15 @@ async def _conversation(client, tools, message, limits, approved_actions, state,
         return result
 
     text = " ".join(message.lower().split()).rstrip(" .!")
+    if hinglish.MARKERS.search(text):
+        state.hinglish = True
+        text = hinglish.normalize(text)
+        if text == hinglish.PAUSE:
+            state.approval = None
+            return text
+        message = text
+    elif text.startswith(("find ", "show ", "recommend ", "what ", "please ")):
+        state.hinglish = False
     answer = await handle_order(text, state, call)
     if checkout or state.approval:
         name, data = checkout or (None, None)
@@ -140,7 +152,7 @@ async def _conversation(client, tools, message, limits, approved_actions, state,
         answer = await handle_cart(text.rstrip("?"), state, call)
         if answer is not None:
             return answer
-    return await _loop(client, tools, message, limits, approved_actions, state, trace)
+    return await _loop(client, tools, message, limits, approved_actions, state, trace, requested_meal(text))
 
 
 def clarification(suggestion):
@@ -159,7 +171,7 @@ def clarification(suggestion):
     return "Would you like to find food, view your cart or track an order?"
 
 
-async def _loop(client, tools, message, limits, approved_actions, state=None, trace=None):
+async def _loop(client, tools, message, limits, approved_actions, state=None, trace=None, meal=None):
     trace = trace or TurnTrace()
     messages = [{"role": "system", "content": SYSTEM}]
     if state:
@@ -174,6 +186,21 @@ async def _loop(client, tools, message, limits, approved_actions, state=None, tr
     available = [genie_mcp.definition(tool) for name, tool in tools.items()
                  if name != "place_order"]
     hints = search_hints(message) if state and not approved_actions else {}
+    if meal and state and not approved_actions:
+        hints["meal"] = meal
+        hints["query"] = message
+        # Keep user-stated constraints even when the provider only returns prose.
+        words = message.lower().replace("-", " ").split()
+        if "jain" in words:
+            hints["diet"] = "jain"
+        elif ("veg" in words or "vegetarian" in words) and "non" not in words:
+            hints["diet"] = "veg"
+        if "spicy" in words and not set(words).intersection({"less", "not", "mild"}):
+            hints["spicy_only"] = True
+        if "light" in message.lower().split():
+            hints["light"] = True
+    if state and state.filters and message.lower().startswith(("find up to ", "find under ")):
+        hints.update(state.filters)
     if hints:
         available = [tool for tool in available if tool["function"]["name"] == "search_restaurants"]
 
@@ -237,6 +264,8 @@ async def _loop(client, tools, message, limits, approved_actions, state=None, tr
                 return "Please confirm exactly which change you want."
             if state and name in {"search_restaurants", "get_menu"}:
                 # Only explicit search budgets may override the saved default.
+                arguments.pop("meal", None)
+                arguments.pop("light", None)
                 arguments.pop("budget", None)
                 arguments.pop("under", None)
                 if state.filters:

@@ -1,0 +1,19 @@
+.voice-bar, .voice-bar button, .voice-bar label, .read-reply {
+  display: flex; align-items: center; gap: 6px; font-size: .82rem; color: #57534e;
+}
+.voice-bar { flex-wrap: wrap; gap: 2px 12px; padding: 0 4px 5px; }
+.voice-bar button, .read-reply, .voice-bar select, .voice-bar summary, .voice-bar label {
+  min-height: 36px; cursor: pointer; background: transparent; border: 0; font: inherit;
+}
+.voice-bar button, .read-reply { font-size: .82rem; color: #a63d08; font-weight: 650; }
+.voice-bar select { width: auto; color: inherit; padding: 0; }
+.voice-bar input { accent-color: #c2410c; width: auto; }
+.voice-bar summary { line-height: 36px; }
+.voice-bar details { margin-left: auto; text-align: left; }
+.voice-bar details[open] { flex-basis: 100%; padding-bottom: 6px; }
+.voice-bar button:hover, .read-reply:hover { text-decoration: underline; }
+@media (max-width: 520px) {
+  .voice-bar button, .voice-bar select, .voice-bar label, .read-reply { min-height: 44px; }
+  .voice-bar { gap: 0 8px; font-size: .78rem; }
+  .voice-bar details { margin-left: 0; }
+}

@@ -40,7 +40,10 @@ async def handle_memory(text, state, call):
     request = text.removeprefix("please ").removesuffix(" please")
     usual = re.fullmatch(r"(?:order|get|add) my usual(?: dinner)?", request)
     repeat = request in {"repeat my last order", "reorder my last order"}
-    if usual or repeat:
+    show_usual = request in {"show my usual", "show my usual dinner"}
+    if show_usual:
+        mode = "usual"
+    elif usual or repeat:
         mode = "usual" if usual else "last"
     elif re.fullmatch(r"what did i order last time|what was my last order", request.rstrip("?")):
         mode = "last"
@@ -51,7 +54,7 @@ async def handle_memory(text, state, call):
         mode = "recommend"
     else:
         return None
-    if state.pending or (state.filters and (usual or repeat or mode == "recommend")):
+    if state.pending or (state.filters and (usual or repeat or show_usual or mode == "recommend")):
         return "Please resolve or apply your current search restrictions before using a past meal."
     dinner = request.endswith(" dinner")
     data = await call("get_preferences", {"mode": mode, "dinner": dinner})

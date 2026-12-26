@@ -18,6 +18,7 @@ class Conversation:
     replacing: tuple[str, int] | None = None
     filters: dict = field(default_factory=dict)
     pending: dict = field(default_factory=dict)
+    hinglish: bool = False
     touched: float = field(default_factory=monotonic)
 
     def remember(self, message, answer, turns):

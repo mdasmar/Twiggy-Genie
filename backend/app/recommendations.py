@@ -3,6 +3,7 @@
 import re
 
 from app.cart_dialogue import BUDGET, EXCLUDE
+from app.meals import score
 
 
 CUISINES = ("north indian", "south indian", "street food", "chinese", "seafood", "desserts", "healthy")
@@ -17,6 +18,7 @@ def search_hints(message):
     text = " ".join(message.lower().split()).strip(" .!?")
     # These restrictions have already been bound to the cart or the conversation.
     text = EXCLUDE.sub(" ", BUDGET.sub(" ", text))
+    text = re.sub(r"\b(?:for )?(?:breakfast|lunch|dinner|late night|evening snacks?)\b", " ", text)
     text = re.sub(r"\b(?:tree nuts?|\w+)[ -]free\b", " ", text)
     text = re.sub(r"\b(?:show|find|suggest|recommend|get|order|please|i want|i am|me|a|some|something"
                   r"|for (?:two|one|\d+)|breakfast|lunch|dinner|meal|food|options)\b", " ", text)
@@ -52,7 +54,15 @@ async def recommend(state, hints, arguments, search, remaining):
         return "I reached the tool limit. Please narrow your request."
     filters = {key: arguments[key] for key in ("min_rating", "max_eta_minutes", "diet", "spicy_only")
                if arguments.get(key) is not None}
+    if "meal" in hints:
+        # Preserve specific user requests. A generic meal label is not a dish name.
+        for key in ("dish_name", "cuisine"):
+            value = arguments.get(key)
+            if (isinstance(value, str) and value.strip() and value.lower() != hints["meal"]
+                    and value.lower() in hints.get("query", "").lower()):
+                filters[key] = value
     filters.update(hints)
+    filters.pop("query", None)
     filters.update(state.filters)
     excluded = arguments.get("exclude_allergen") or []
     if not isinstance(excluded, list) or not all(isinstance(a, str) for a in excluded):
@@ -61,6 +71,13 @@ async def recommend(state, hints, arguments, search, remaining):
         filters["exclude_allergen"] = sorted(set(excluded) | set(filters.get("exclude_allergen", [])))
     result = await search(filters)
     answer = state.show(result)
+    if "meal" in hints and state.choices:
+        meal = hints["meal"]
+        if score(state.choices[0]["name"], meal, hints.get("light", False)):
+            reason = f"{meal.title()} picks from restaurants open now, ranked by meal fit and rating."
+        else:
+            reason = f"No typical {meal} picks available. Here are eligible alternatives open now."
+        return reason + "\n" + answer
     if state.choices or remaining < 2:
         return answer
     # A specific topping can be unavailable or restricted. Keep the same base dish.

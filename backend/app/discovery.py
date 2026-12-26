@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.delivery import estimate_dish_delivery
 from app.delivery import resolve_delivery_location
+from app.meals import Meal, ranked_menu
 from app.models import Cart, Dish, Restaurant, User
 from app.schemas import DishResponse, MenuResult
 from app.schemas import DishSearchResponse, RegisterRequest
@@ -370,6 +371,7 @@ def search_restaurants_for_user(
     under: bool = False,
     spicy_only: bool = False,
     max_eta_minutes: int | None = None,
+    meal: Meal | None = None, light: bool = False,
 ) -> RestaurantSearchResult:
     city = city or user.city
     location = None
@@ -383,6 +385,10 @@ def search_restaurants_for_user(
     restaurants = list_restaurants(
         db, city=city, cuisine=cuisine, min_rating=min_rating, matching_dishes=dishes,
     )
+    if meal:
+        if city.strip().casefold() != user.city.strip().casefold():
+            return RestaurantSearchResult(restaurants=[])
+        restaurants, dishes = ranked_menu(restaurants, dishes, meal, light)
     return build_restaurant_search_result(restaurants, dishes, location)
 
 

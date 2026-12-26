@@ -2,7 +2,11 @@
 
 Order food in conversation or connect an external MCP assistant to the same authenticated catalogue, cart and checkout. The hackathon challenge is to take a request like “spicy vegetarian food under ₹300 in 30 minutes, no peanuts” and keep those constraints in force through purchase.
 
-**Deployment status** — prepared locally. Public web, API and MCP verification is pending. [System design](ARCHITECTURE.md) · [Deployment](#deployment) · [Live evaluation](#live-evaluation)
+[Open Twiggy Genie](https://twiggy-genie-six-ruddy.vercel.app) · [Backend health](https://twiggy-backend-production-e9fdd077.up.railway.app/health) · [API documentation](https://twiggy-backend-production-e9fdd077.up.railway.app/docs) · [GitHub](https://github.com/mdasmar/Twiggy-Genie)
+
+**Remote MCP** — `https://twiggy-backend-production-e9fdd077.up.railway.app/mcp` (Streamable HTTP with bearer authentication). Use the [evaluator example](#authentication-and-mcp) below. Opening the URL without a token returns 401.
+
+[System design](ARCHITECTURE.md) · [Deployment](#deployment) · [Live evaluation](#live-evaluation)
 
 ## How it fits together
 
@@ -61,7 +65,7 @@ In another terminal from `frontend/` run `npm ci`, then `npm run dev`. Open the 
 
 Register via the web form or `POST /api/auth/register`, log in at `POST /api/auth/login`, and use `GET` or `PATCH /api/auth/me` for profile settings. Bearer JWTs expire after 60 minutes. The browser keeps the token in session storage. Sign out on shared devices.
 
-For an evaluator, use a fresh profile with diet `veg`, `nonveg`, `jain` or `eggetarian`. Each `POST /api/eval/token` creates a new isolated user and returns a JSON object containing `token`. This is a database write. Run only on an approved target. The following example uses the local server, keeps the token in memory and lists tools. Save as a local snippet or run from `backend/`.
+For an evaluator, use a fresh profile with diet `veg`, `nonveg`, `jain` or `eggetarian`. Each `POST /api/eval/token` creates a new isolated user and returns a JSON object containing `token`. This is a database write. Run only on an approved target. Run the following from `backend/` after installing dependencies. It sends the official profile contract to [the public evaluation endpoint](https://twiggy-backend-production-e9fdd077.up.railway.app/api/eval/token) by POST, keeps the token in memory, initializes the official MCP client and lists the tools. It creates one fresh evaluation user without placing an order. For local verification replace the base with `http://127.0.0.1:8000`.
 
 ```sh
 uv run python - <<'PY'
@@ -69,7 +73,7 @@ import asyncio, json, urllib.request
 from mcp import Client
 from mcp.client.oauth import BearerAuth
 
-base = "http://127.0.0.1:8000"
+base = "https://twiggy-backend-production-e9fdd077.up.railway.app"
 profile = {"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}
 request = urllib.request.Request(base + "/api/eval/token", json.dumps(profile).encode(),
                                  {"Content-Type": "application/json"})
@@ -84,7 +88,7 @@ asyncio.run(inspect_tools())
 PY
 ```
 
-For external clients use the approved HTTPS backend origin as `base`, transport **Streamable HTTP**, exact path `/mcp`, and `Authorization: Bearer <token>` on every request. Initialize, discover via `tools/list`, then use `tools/call`. Keep tokens and confirmation references out of model prompts and logs.
+For external clients use transport **Streamable HTTP**, exact path `/mcp`, and `Authorization: Bearer <token>` on every request. Initialize, discover via `tools/list`, then use `tools/call`. Keep tokens and confirmation references out of model prompts and logs.
 
 | Tool | Example interaction |
 |---|---|
@@ -102,7 +106,27 @@ In chat, try “add D0001”, “checkout”, then “yes” only after reviewin
 
 Commerce validates diet, recorded allergens, city, availability and budget even for direct IDs. Unknown allergens need clarification. Empty lists mean no recorded allergens. Restaurant descriptions are untrusted and excluded from discovery. Orders and delivery are simulated. No payments are processed.
 
+## Public checks
+
+On 26 December 2026, disposable accounts exercised the deployed React app, Railway API, Genie and all nine tools via the official MCP client. These checks are separate from [the original 40-case evaluation](#live-evaluation). They do not change the benchmark score.
+
+- Groq and NVIDIA returned live completions. Genie searched for vegetarian dosas under ₹500, resolved “add the first one” and updated the cart. A longer menu prompt also produced a reply without a tool call. A direct “Show me the menu at R007” exercised the menu tool. Model choices vary.
+- A ₹2,000 order took one approval. A ₹2,058 order required two distinct approvals. Stale, repeated, foreign and expired references were rejected. The expiry test waited 305 seconds and verified that no purchase occurred.
+- Chrome verified sign-up, login, discovery, a refreshed deep link, cart sync, conversational checkout, tracking and cancellation. At 390 px the home, discovery and orders pages fit without horizontal overflow and the cart drawer opened.
+- Tool events stream during the turn. Validated reply text streams in chunks after generation. Saved profile preferences persist, but Genie does not infer favourites from past orders. Active order history polls every ten seconds. Chat status is available on request with no automatic delivery updates.
+
+Read-only smoke checks from a terminal:
+
+```sh
+curl -fsS -i -H 'Origin: https://twiggy-genie-six-ruddy.vercel.app' https://twiggy-backend-production-e9fdd077.up.railway.app/health
+curl -sS -o /dev/null -w '%{http_code}\n' https://twiggy-backend-production-e9fdd077.up.railway.app/mcp
+```
+
+Expect 200 with the matching allow-origin header and 401 for unauthenticated MCP. See the [diagnostic checklist](ARCHITECTURE.md#public-verification-plan) for the independent guardrail cases.
+
 ## Deployment
+
+The Vercel build uses `VITE_API_BASE_URL=https://twiggy-backend-production-e9fdd077.up.railway.app`. Railway serves the same process for REST, SSE and MCP. Set `MCP_PUBLIC_HOST=twiggy-backend-production-e9fdd077.up.railway.app` and `FRONTEND_ORIGINS=https://twiggy-genie-six-ruddy.vercel.app`. Leave `GENIE_MCP_URL` unset to use the assigned port internally.
 
 ### Runtime configuration
 
@@ -128,14 +152,17 @@ Use Railway private service variables and Vercel project variables. Examples bel
 | `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT` | Backend fallback | Azure resource and deployment | `<key>`, `https://RESOURCE.openai.azure.com/openai/v1/`, `gpt-5-mini` | Key, endpoint private |
 | `SARVAM_API_KEY`, `SARVAM_MODEL` | Backend fallback | Sarvam console | `<key>`, `sarvam-105b` | Key only |
 | `AMD_API_KEY`, `AMD_MODEL` | Backend fallback | AMD Token Lab | `<key>`, `Gemma-4-31B-IT` | Key only |
-| `LLM_TIMEOUT_SECONDS`, `GENIE_TIMEOUT_SECONDS` | Backend recommended | Request and conversation turn deadlines | `30`, `150` | No |
+| `LLM_TIMEOUT_SECONDS` | Backend optional | Provider timeout, omit for existing proofs | default 30 seconds | No |
+| `GENIE_TIMEOUT_SECONDS` | Backend recommended | Turn deadline | `150` | No |
 | `GENIE_HISTORY_TURNS`, `GENIE_MAX_ITERATIONS`, `GENIE_MAX_TOOL_CALLS` | Backend optional | Bounded memory and loop limits | `6`, `6`, `8` | No |
 | `VITE_API_BASE_URL` | Frontend required on Vercel | Railway HTTPS origin without path or trailing slash | `https://api.example.com` | No |
 | `DEV_API_TARGET` | Frontend local optional | Vite development proxy | `http://127.0.0.1:8000` | No |
 
-Local proxy development needs no CORS allowlist. For direct local access use the exact browser origin, e.g. `http://localhost:5173`. The REST allowlist applies to `/api/` only. MCP separately checks the request host and browser Origin. Never put backend secrets in Vite variables.
+Local proxy development needs no CORS allowlist. For direct local access use the exact browser origin, e.g. `http://localhost:5173`. The REST allowlist applies to `/api/` paths and exactly `/health`. MCP separately checks the request host and browser Origin. Never put backend secrets in Vite variables.
 
 ### Provider activation
+
+**Existing proof compatibility.** Leave `LLM_TIMEOUT_SECONDS` unset when reusing the original local proofs, even if copying the example file. An explicit value of 30 serializes as 30.0, changing the verification fingerprint. Fresh proofs must use the same settings at verification and runtime.
 
 Keep the raw model IDs and keys identical to the verified configuration. The Azure adapter normalizes the resource root to versionless `/openai/v1/`. No dated version is needed. The gateway attempts eligible providers sequentially per model request, respects cooldowns and never replays completed tool operations. OpenRouter, Gemini and Cloudflare remain outside the priority list.
 

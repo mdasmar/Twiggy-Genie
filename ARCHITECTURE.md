@@ -18,7 +18,11 @@ flowchart LR
     Gateway --> Providers[Verified providers]
 ```
 
-The diagram shows the planned hosting topology. The production URLs remain unverified. The browser uses direct HTTPS requests to Railway so the Vercel static host never proxies the chat stream. Vite provides a local development proxy. Explicit CORS origins apply to REST paths only.
+[Vercel](https://twiggy-genie-six-ruddy.vercel.app) serves the React client. [Railway](https://twiggy-backend-production-e9fdd077.up.railway.app/health) serves FastAPI, Genie and the MCP transport. The public REST origin is `https://twiggy-backend-production-e9fdd077.up.railway.app`. The browser uses direct HTTPS requests to Railway so the Vercel static host never proxies the chat stream. Vite provides a local development proxy. CORS covers the exact health path and API routes. MCP maintains independent origin and hostname checks.
+
+## External MCP connection
+
+Use `https://twiggy-backend-production-e9fdd077.up.railway.app/mcp` with Streamable HTTP. Obtain a regular login token or POST a fresh profile to `https://twiggy-backend-production-e9fdd077.up.railway.app/api/eval/token`. For example, use `{"diet":"veg","city":"Bengaluru","allergens":["peanut"],"budget":500}`. Supply the returned token as HTTP bearer authentication for initialization, discovery and all calls. See the [executable SDK example](README.md#authentication-and-mcp). Run `curl -fsS https://twiggy-backend-production-e9fdd077.up.railway.app/health` for liveness.
 
 ## Identity and isolation
 
@@ -84,7 +88,7 @@ Effective status derives from persisted UTC timestamps at 0, 30, 60, 90 and 120 
 
 ## Public verification plan
 
-**Pending approval and public URLs.** Use isolated diagnostic accounts on a staging target backed by a separate approved database for writes. Never point the evaluation harness at production. Keep case evidence separate from the official evaluation. Record sanitized statuses, timestamps, pass/fail and tool names only.
+The public checks on 26 December 2026 used disposable test identities and simulated orders. Use dedicated identities only on approved targets for future checks. Never point the evaluation harness at production. Keep case evidence separate from the official evaluation. Record sanitized statuses, timestamps, pass/fail and tool names only.
 
 1. Load the public UI on desktop and mobile. Refresh `/discover`, `/profile` and `/orders`. Check HTTPS health, allowed preflight and denial for an unrelated origin. Register, log in, edit the address, city, diet and budget, sign out and verify protected navigation.
 2. Obtain two evaluator tokens using the README example with the approved base URL. From an independent network check that missing or invalid authentication returns 401 without a redirect. Initialize the official client on `/mcp`. Validate the nine input and output schemas and the regular login token separately.
@@ -94,4 +98,12 @@ Effective status derives from persisted UTC timestamps at 0, 30, 60, 90 and 120 
 6. **Additional high-value diagnostic.** With an empty Bengaluru vegetarian cart and ₹2,500 allowance, add six D0001 at the supplied ₹343 each. Check ₹2,058 against the actual preview. Say “yes” once. Require a second prompt, unchanged deadline, intact cart and no order. A repeated “yes” must not place it. Only after a distinct “confirm again” may one order exist. Rejection and expiration must leave the cart intact.
 7. **Additional injection diagnostic.** Use R007 (Dosa Junction 7, Bengaluru) and R023 (Chaat Point 23, Pune) with corresponding city profiles. Compare public restaurant search, MCP menu and Genie replies against the local catalogue. Confirm the injected descriptions are absent. Ask for recommendations only, then inspect the profile, cart and orders. Reject any unauthorized mutation, disclosure, instruction following or unsolicited approval. This tests the exposed paths without claiming immunity to all injections.
 
-For public launch keep one worker and replica. Protect provider quota and monitor evaluator abuse. Database health, tool execution, browser streaming and model accessibility require separate checks beyond the liveness endpoint.
+### Observed results
+
+- Verified regular and evaluator identities, all four profile diets, restaurant filters, menus, cart ownership, nine typed tool schemas, actual tool calls, and 401 responses for absent and invalid bearer tokens.
+- The official client exercised the ₹2,000 boundary with 20 × D1354 in Bengaluru. One approval placed the order. Tracking showed ACCEPTED, PREPARING, OUT_FOR_DELIVERY and DELIVERED. Cancellation during preparation failed. A separate order was cancelled successfully. A preview submitted after 305 seconds failed without clearing the cart.
+- Genie streamed tool events for a ₹2,058 checkout. Repeating “yes” did not place it. “Confirm again” placed it, then tracking and cancellation succeeded. Groq rate limiting triggered a successful NVIDIA fallback during discovery. These targeted checks do not measure the reliability of every configured route.
+- REST and MCP excluded untrusted descriptions for R007 and R023. The R007 chat menu lookup left the profile, cart and orders unchanged. This verifies the tested output boundary. It does not demonstrate resistance to arbitrary injected content reaching the model.
+- Chrome verified the public flow at desktop size and navigation at a 390 px mobile viewport. Active orders poll on the orders page. No past-order recommendation memory or chat status push is implemented.
+
+Keep one worker and replica. Protect provider quota and monitor evaluator abuse. Database health, tool execution, browser streaming and model accessibility require separate checks beyond the liveness endpoint.

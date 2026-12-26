@@ -62,3 +62,13 @@ test('recommendation cards preserve verified response order and fall back on une
   assert.equal(recommendationLines(rows[1], menu), null)
   assert.equal(recommendationLines('1. 2 x Dosa - Rs. 686', menu), null)
 })
+
+test('dialogue rejections keep the reply without masking technical failures', () => {
+  const turn = { text: 'Which dish?', tools: [] }
+  for (const code of ['request_rejected', 'action_denied', 'confirmation_required', 'repeat_call']) {
+    assert.equal(applyEvent(turn, 'error', { code }), turn)
+  }
+  for (const code of ['timeout', 'mcp_unavailable', 'rate_limit', 'configuration']) {
+    assert.ok(applyEvent(turn, 'error', { code }).issue)
+  }
+})

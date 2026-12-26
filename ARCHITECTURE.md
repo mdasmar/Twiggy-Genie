@@ -23,7 +23,9 @@ flowchart LR
 
 ## Release verification
 
-The Phase 16 application revision is `3327288`. Its [official live benchmark](backend/evaluations/live/20261226T181047205345Z/report.md) scored 31 of 40, with zero observed constraint violations. [Independent checks](backend/evaluations/independent/20261226T182850Z/results.jsonl) remain separate. See the [README](README.md#live-evaluation) for the hours-related regression, exact costs available, deployment settings and reproduction steps. The paired frontend and backend rollback revision is `141a01c`. The eight tables, lockfiles, provider configuration and official scorer remain unchanged.
+The Phase 16 application revision is `3327288`. Its [official live benchmark](backend/evaluations/live/20261226T181047205345Z/report.md) scored 31 of 40, with zero observed constraint violations. [Independent checks](backend/evaluations/independent/20261226T182850Z/results.jsonl) remain separate. See the [README](README.md#live-evaluation) for the hours-related regression, exact costs available, deployment settings and reproduction steps. The Phase 16 rollback revision was `141a01c`. The eight tables, lockfiles, provider configuration and official scorer remain unchanged.
+
+Phase 16.1 uses revision \`431d4c2\` as its rollback point. Generic hunger requests go directly to authenticated discovery. Numbered selections use the displayed order. Unresolved additions can be clarified only on the next turn in the same conversation, within two minutes and against unchanged choices. Cart validation still runs through MCP. The Phase 16 score above predates these corrections.
 
 ## External MCP connection
 

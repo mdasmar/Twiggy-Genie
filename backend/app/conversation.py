@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from time import monotonic
 
 from app.order_dialogue import Approval
+from app.references import label
 
 
 @dataclass
@@ -15,8 +16,10 @@ class Conversation:
     restaurant: str | None = None
     order_id: int | None = None
     approval: Approval | None = field(default=None, repr=False)
+    pending_add: tuple[list[dict], int, float] | None = None
     replacing: tuple[str, int] | None = None
     filters: dict = field(default_factory=dict)
+    browsing_exclusions: tuple[str, ...] = ()
     pending: dict = field(default_factory=dict)
     hinglish: bool = False
     touched: float = field(default_factory=monotonic)
@@ -41,20 +44,29 @@ class Conversation:
             dishes = sorted((d for d in dishes if d["price"] < cheaper), key=lambda d: d["price"])
         if milder is not None:
             dishes = [d for d in dishes if 0 < d["spice_level"] < milder]
-        self.choices = dishes[:5]
+        # A menu keeps catalogue order. Search prefers distinct dishes before variants.
+        unique, variants = [], []
+        ids, names = set(), set()
+        for dish in dishes:
+            if dish["id"] in ids:
+                continue
+            ids.add(dish["id"])
+            key = (dish["restaurant_id"], dish["name"].casefold())
+            if "restaurants" in result and key in names:
+                variants.append(dish)
+            else:
+                unique.append(dish)
+            names.add(key)
+        self.pending_add = None
+        self.choices = (unique + variants)[:5]
         if not self.choices:
             self.restaurant = None
             return "I found no matching dishes. Which preference would you like to change?"
         self.restaurant = self.choices[0]["restaurant_id"] if len({
             dish["restaurant_id"] for dish in self.choices
         }) == 1 else None
-        lines = []
-        for number, dish in enumerate(self.choices, 1):
-            eta = dish.get("eta_minutes")
-            suffix = f" ({eta} min)" if eta else ""
-            lines.append(f'{number}. {dish["name"]} at {dish["restaurant_name"]} '
-                         f'- Rs. {dish["price"]}{suffix}')
-        return "\n".join(lines)
+        return "\n".join(f"{i}. {label(dish, self.choices)}"
+                         for i, dish in enumerate(self.choices, 1))
 
 
 class ConversationStore:
@@ -70,6 +82,7 @@ class ConversationStore:
         for (owner, _), state in self.sessions.items():
             if owner == user_id:
                 state.approval = None
+                state.pending_add = None
 
     @contextmanager
     def acquire(self, user_id, conversation_id):

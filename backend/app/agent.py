@@ -3,17 +3,19 @@
 import asyncio
 import json
 import os
+import re
 
 from pydantic import BaseModel, Field, ValidationError
 
 from app import genie_mcp, hinglish, llm, providers
-from app.cart_dialogue import cart_summary, handle_cart
+from app.cart_dialogue import EXCLUDE, READ_ONLY_CART, cart_summary, handle_cart, parse_restrictions
 from app.chat_trace import TurnTrace
 from app.conversation import ConversationStore
 from app.meals import requested_meal
 from app.order_dialogue import handle_order
 from app.preference_dialogue import describe, handle_memory
-from app.recommendations import recommend, search_hints
+from app.recommendations import generic_food, recommend, search_hints
+from app.references import resume_add
 from app.security import verify_access_token
 
 
@@ -125,7 +127,42 @@ async def _conversation(client, tools, message, limits, approved_actions, state,
         return result
 
     text = " ".join(message.lower().split()).rstrip(" .!")
-    if hinglish.MARKERS.search(text):
+    follow_up = resume_add(text, state)
+    hungry = not approved_actions and generic_food(text) and not requested_meal(text)
+    read_only = READ_ONLY_CART.search(text)
+    if follow_up and not approved_actions:
+        text = follow_up
+    elif hungry:
+        state.hinglish = bool(hinglish.MARKERS.search(text))
+        state.approval = None
+        state.choices = []
+        if state.pending:
+            return "Please resolve your pending restriction first."
+        return state.show(await call("search_restaurants", state.filters))
+    elif read_only:
+        state.approval = None
+        text = READ_ONLY_CART.sub(",", text).strip(" ,")
+        if state.pending:
+            return "Please resolve your pending restriction first."
+        text = text.removeprefix("please ")
+        if EXCLUDE.fullmatch(text):
+            labels = parse_restrictions(text)["allergens"]
+            previous = state.filters.get("exclude_allergen", [])
+            state.filters["exclude_allergen"] = sorted(set(previous + labels))
+            state.browsing_exclusions = tuple(state.filters["exclude_allergen"])
+            state.choices = []
+            return "I’ll check those exclusions when browsing. What would you like to see?"
+        if text.startswith("get "):
+            text = "show " + text[4:]
+        if (not text.startswith(("show ", "find ", "list ", "browse ", "search ", "suggest "))
+                or re.search(r"\b(?:cart|order|my budget)\b", text)):
+            return "What would you like to browse without changing your cart?"
+        message = text
+        state.choices = []
+        menu = re.fullmatch(r"(?:show|list)(?: me)? (?:the )?menu (?:at|for|of) (r\d{3})\??", text)
+        if menu:
+            return state.show(await call("get_menu", {"restaurant_id": menu[1].upper(), **state.filters}))
+    elif hinglish.MARKERS.search(text):
         state.hinglish = True
         text = hinglish.normalize(text)
         if text == hinglish.PAUSE:
@@ -149,6 +186,9 @@ async def _conversation(client, tools, message, limits, approved_actions, state,
         answer = await handle_memory(text, state, call)
         if answer is not None:
             return answer
+        browsing = text.startswith(("show ", "find ", "list ", "browse ", "search ", "suggest ", "recommend "))
+        if browsing and text.rstrip("?") not in {"show cheaper options", "show my cart"}:
+            state.choices = []
         answer = await handle_cart(text.rstrip("?"), state, call)
         if answer is not None:
             return answer

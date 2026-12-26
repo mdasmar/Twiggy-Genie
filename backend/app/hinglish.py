@@ -1,13 +1,13 @@
 """Normalize only user input. Approval and edit grammars must match the whole turn."""
 import re
 
+from app.references import ORDINALS, position
+
 MARKERS = re.compile(
-    r"\b(?:kuch|koi|mujhe|mera|meri|mere|mujhko|chahiye|dikha\w*|karo|karna|kardo|wala|wali|"
+    r"\b(?:kuchh*|bh(?:oo|u+)kh?|khaa?ne|koi|mujhe|mera|meri|mere|mujhko|chahiye|dikha\w*|karo|karna|kardo|wala|wali|"
     r"haan|han|nahi|nahin|mat|abhi|hai|hain|andar|tak|pich\w*|kya|se|bina|khana|batao|"
     r"iski|isko|hata|kar do|naashta|nashta|teekha|tikha|baje)\b"
 )
-ORDINAL = {"pehla": "first", "pahla": "first", "dusra": "second", "doosra": "second",
-           "teesra": "third", "chautha": "fourth", "paanchva": "fifth"}
 COUNT = {"ek": "1", "do": "2", "teen": "3", "char": "4", "chaar": "4", "paanch": "5"}
 PAUSE = "Please clarify the request. Nothing was changed."
 
@@ -49,9 +49,13 @@ def normalize(text):
     if re.search(r"\b(?:nahi|nahin)\b", text):
         restriction = re.fullmatch(r"(?:mujhe )?([\w]+|tree nuts?) nahi[n]?(?: hona)?(?: chahiye)?", text)
         return "no " + restriction[1] if restriction else PAUSE
-    add = re.fullmatch(r"(\w+) (?:wala|wali) (?:cart mein )?add (?:karo|kar do|kardo)", text)
-    if add and add[1] in ORDINAL:
-        return "add the " + ORDINAL[add[1]] + " one"
+    selection = re.fullmatch(r"(.+?) (?:cart mein )?add (?:karo|kar do|kardo|karna)", text)
+    if selection:
+        index = position(selection[1])
+        if index in ORDINALS.values():
+            return "add the " + list(ORDINALS)[index - 1] + " one"
+        if index is not None:
+            return "add " + selection[1]
     quantity = re.fullmatch(r"(?:iski |isko )?(?:quantity )?(\w+) (?:kar do|kardo)", text)
     if quantity and (quantity[1] in COUNT or quantity[1].isdecimal()):
         return "make it " + COUNT.get(quantity[1], quantity[1])
@@ -67,7 +71,7 @@ def normalize(text):
     text = re.sub(r"\b(\d+) (?:rupaye |rs )?(?:ke andar|tak)\b", r"up to \1", text)
     text = re.sub(r"\b(\d+) se (?:kam|kum)\b", r"under \1", text)
     text = re.sub(r"\b(?:bina )(tree nuts?|\w+)\b", r"without \1,", text)
-    text = re.sub(r"\b(?:kuch|koi|mujhe|mujhko|acha|achha|chahiye|dikhao|dikha do|batao|"
+    text = re.sub(r"\b(?:kuchh*|bh(?:oo|u+)kh?|khaa?ne|koi|mujhe|mujhko|acha|achha|chahiye|dikhao|dikha do|batao|"
                   r"suggest karo|recommend karo|khana|abhi)\b", " ", text)
     return "find " + " ".join(text.split())
 

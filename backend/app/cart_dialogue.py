@@ -1,12 +1,12 @@
 """Resolve explicit user instructions against displayed choices and fresh MCP data."""
 
 import re
+from time import monotonic
 
 from app.genie_mcp import ToolFailure
+from app.references import NUMBERS, ORDINALS, clarification_choice, position
 
 
-ORDINALS = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5}
-NUMBERS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
 NUTS = "Do you mean peanuts, tree nuts, or both?"
 NUT_TYPES = {"peanuts": ["peanut"], "peanut": ["peanut"], "tree nuts": ["tree_nut"],
              "both": ["peanut", "tree_nut"]}
@@ -20,7 +20,13 @@ EXCLUDE = re.compile(
 )
 
 
+READ_ONLY_CART = re.compile(
+    r"\b(?:and )?without (?:changing|modifying|editing|updating|touching) (?:my |the )?cart\b"
+)
+
+
 def parse_restrictions(text):
+    text = READ_ONLY_CART.sub(",", text)
     budgets = {(int(amount.replace(",", "")), mode in {"under", "below", "less than"})
                for mode, amount in BUDGET.findall(text)}
     if len(budgets) > 1 or any(amount == 0 for amount, _ in budgets):
@@ -31,7 +37,7 @@ def parse_restrictions(text):
         changes["budget"] = {"amount": amount, "under": strict}
     labels = []
     for match in EXCLUDE.findall(text):
-        labels.extend(re.split(r"\s+(?:and|or)\s+(?:no |without )?", match))
+        labels.extend(re.split(r"\s+(?:and|or)\s+(?:no |without )?", match.strip()))
     labels.extend(re.findall(r"\b(tree nuts?|[a-z_]+)[ -]free\b", text))
     if labels:
         changes["allergens"] = labels
@@ -45,11 +51,9 @@ def resolve(reference, items, *, selected=None):
         if not selected:
             matches = items
     else:
-        ordinal = reference.removesuffix(" one").removeprefix("#")
-        ordinal = re.sub(r"^([1-5])(?:st|nd|rd|th)$", r"\1", ordinal)
-        index = int(ordinal) if re.fullmatch(r"[1-9]\d?", ordinal) else ORDINALS.get(ordinal)
-        if index:
-            matches = items[index - 1:index]
+        index = position(reference)
+        if index is not None:
+            matches = items[index - 1:index] if index > 0 else []
         else:
             matches = [item for item in items
                        if reference == item.get("dish_id", item.get("id", "")).lower()
@@ -78,6 +82,7 @@ async def apply_restrictions(state, cart, changes, call):
         await call("search_restaurants", {"exclude_allergen": patch["allergens"]})
     await call("update_cart", {"action": "set_restrictions", "restrictions": patch})
     state.pending = {}
+    state.browsing_exclusions = ()
     state.filters = {}
 
 
@@ -133,8 +138,9 @@ async def handle_cart(text, state, call):
         state.filters = {}
         if "budget" in changes:
             state.filters.update(budget=changes["budget"]["amount"], under=changes["budget"]["under"])
-        if "allergens" in changes:
-            state.filters["exclude_allergen"] = changes["allergens"]
+        exclusions = set(state.browsing_exclusions).union(changes.get("allergens", []))
+        if exclusions:
+            state.filters["exclude_allergen"] = sorted(exclusions)
         if changes:
             return None
     labels = state.pending.get("allergens", [])
@@ -203,13 +209,17 @@ async def handle_cart(text, state, call):
         reference = text[4:].removesuffix(" to my cart").removesuffix(" to cart")
         quantity = 1
         count = re.fullmatch(r"(\d{1,5}|one|two|three|four|five) (.+)", reference)
-        if count:
+        if count and position(reference) is None:
             quantity = NUMBERS[count[1]] if count[1] in NUMBERS else int(count[1])
-            reference = count[2]
+            reference = count[2].removeprefix("of ")
         if re.fullmatch(r"d\d{4}", reference):
             choice = {"id": reference.upper()}
         else:
-            choice = resolve(reference, state.choices)
+            choice = clarification_choice(reference.removeprefix("the "), state.choices)
+            if not choice:
+                if state.choices and quantity > 0:
+                    state.pending_add = ([dish.copy() for dish in state.choices], quantity, monotonic() + 120)
+                return "Which dish do you mean? Please give its name or list number."
         await bind_search_filters(state, call)
         result = await call("add_to_cart", {"dish_id": choice["id"], "quantity": quantity})
     else:

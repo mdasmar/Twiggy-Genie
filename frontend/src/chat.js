@@ -20,6 +20,8 @@ export function applyEvent(turn, event, data) {
   if (event === 'text_delta' && typeof data.text === 'string') {
     return { ...turn, text: turn.text + data.text }
   }
+  // Dialogue and policy rejections already have a specific assistant reply.
+  if (event === 'error' && ['request_rejected', 'action_denied', 'confirmation_required', 'repeat_call'].includes(data.code)) return turn
   if (event === 'error') return { ...turn, issue: 'Genie couldn’t complete part of this request.' }
   if (!Object.hasOwn(labels, data.name)) return turn
   if (event === 'tool_start') {

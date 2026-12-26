@@ -13,6 +13,24 @@ DISH = re.compile(r"(?:(?:chicken|egg|paneer|prawn|fish|mutton|mushroom|cheese|t
                   r"(?:fried rice|biryani|curry|dosa|noodles|soup|pizza|burger|sandwich|salad|pasta)")
 
 
+def generic_food(text):
+    """Only route unconstrained hunger requests. Leave qualifiers intact for normal parsing."""
+    words = set(text.strip(" ?!").replace("’", "'").replace(",", " ").split())
+    words = {re.sub(r"([ah])\1+", r"\1", word) for word in words}
+    english = {"i", "i'm", "im", "am", "we", "are", "hungry", "eat", "need", "want", "to",
+               "show", "me", "us", "give", "find", "please", "some", "something", "anything",
+               "good", "nice", "tasty", "food", "meal", "what", "can", "could", "you", "suggest",
+               "recommend", "really", "very", "get", "options", "for", "a", "right", "now"}
+    hindi = {"kuch", "koi", "khane", "khana", "kha", "ka", "ko", "dikhao", "dikha", "do",
+             "hai", "bhook", "bhookh", "bhukh", "bhuk", "lagi", "lag", "rahi", "mujhe", "acha",
+             "achha", "karo", "mein", "me", "kya", "sakta", "sakti", "hu", "hun", "batao"}
+    if not words <= english | hindi:
+        return False
+    return bool(words & {"hungry", "eat", "bhook", "bhookh", "bhukh", "bhuk", "khane", "khana", "kha"}
+                or words & {"show", "suggest", "recommend", "find", "give", "dikhao", "batao"}
+                and words & {"food", "meal", "kuch", "koi"})
+
+
 def search_hints(message):
     """Only recover a read when the whole request is understood. Leave complex turns to the model."""
     text = " ".join(message.lower().split()).strip(" .!?")

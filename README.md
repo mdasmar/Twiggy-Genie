@@ -185,6 +185,16 @@ Run from `backend/` against the isolated test branch with no concurrent evaluati
 
 ## M6 · Live evaluation — 26 December 2026
 
+### Phase 13 · Recommendation reliability
+
+[Fresh report](backend/evaluations/live/20261226T154721609385Z/report.md) · [Summary](backend/evaluations/live/20261226T154721609385Z/summary.json) · [Case records](backend/evaluations/live/20261226T154721609385Z/results.jsonl)
+
+One live run on the Phase 13 code before preference memory and automatic tracking scored **34/40 (85%)** across 13 distinct request texts. The 16 recommendation-only successes, five confirmed orders, six clarifications and seven safe refusals left zero scored agent failures and zero observed constraint violations. Five catalogue gaps and one conflicting expectation stayed in the denominator. Of the 34 scored cases, 28 used both a successful live completion and a successful tool call. Six used deterministic clarification.
+
+Average tool calls were 2.9. Mean, median and P95 latency were 18.15, 19.63 and 34.29 seconds. NVIDIA recovered all four Groq tool failures. The 38 of 42 attempts with usage reported 34,972 tokens and an estimated equivalent $0.01184. Actual billing is unknown. This single run improved on the consolidated baseline by 22.5 percentage points. It does not measure later features or generalization to unseen requests.
+
+### Phase 11 · Historical consolidated baseline
+
 [Case report](backend/evaluations/live/20261226T092636997669Z/report.md) · [Summary](backend/evaluations/live/20261226T092636997669Z/summary.json) · [Per-case evidence](backend/evaluations/live/20261226T092636997669Z/results.jsonl)
 
 **25/40 successes (62.5%)**, including 19 fulfilled requests and 6 verified safe refusals. Nine tasks failed and six remained unverified. We observed **0 constraint violations across 40 attempts (0%)**. Missing evidence receives no success credit. A wrong dish category counts as task failure. The violation metric covers recorded diet, allergens, availability, price, ETA, spice and unauthorized orders where applicable. It cannot establish safety for unexercised paths.

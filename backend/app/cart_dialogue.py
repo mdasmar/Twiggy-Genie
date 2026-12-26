@@ -45,7 +45,8 @@ def resolve(reference, items, *, selected=None):
         if not selected:
             matches = items
     else:
-        ordinal = reference.removesuffix(" one")
+        ordinal = reference.removesuffix(" one").removeprefix("#")
+        ordinal = re.sub(r"^([1-5])(?:st|nd|rd|th)$", r"\1", ordinal)
         index = int(ordinal) if re.fullmatch(r"[1-9]\d?", ordinal) else ORDINALS.get(ordinal)
         if index:
             matches = items[index - 1:index]

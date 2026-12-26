@@ -42,6 +42,7 @@ class Conversation:
             dishes = [d for d in dishes if 0 < d["spice_level"] < milder]
         self.choices = dishes[:5]
         if not self.choices:
+            self.restaurant = None
             return "I found no matching dishes. Which preference would you like to change?"
         self.restaurant = self.choices[0]["restaurant_id"] if len({
             dish["restaurant_id"] for dish in self.choices

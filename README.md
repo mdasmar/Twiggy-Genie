@@ -109,7 +109,7 @@ Commerce validates diet, recorded allergens, city, availability and budget even 
 
 ## Phase 14 · Preference memory and chat tracking
 
-These additions are local and require deploying both services. The public checks below describe the earlier deployment. The [Phase 13 benchmark](#live-evaluation) evaluated commit `f4e6f1c` before these additions.
+These additions require matching frontend and backend versions. The public checks below describe the earlier deployment. The [Phase 13 benchmark](#live-evaluation) evaluated commit `f4e6f1c` before these additions.
 
 - **G2** Try “What did I order last time?”, “Do I have any favourite restaurants?” or “Recommend something based on my previous orders”. Only delivered receipts count. Identical baskets and restaurants rank by frequency, then latest placement. A usual or favourite requires at least two occurrences. “Order my usual dinner” uses 18:00–22:59 India time. “Repeat my last order” can use a single delivered order. Reorders require an empty cart and the current eligibility checks. Say “checkout” and review the fresh preview before confirming.
 - **G3** After placing an order, leave chat open. The status card updates without extra messages. Refresh to recover active orders. Cancel while placed or accepted to see the terminal cancellation card. The separate My orders screen remains available.
@@ -117,7 +117,7 @@ These additions are local and require deploying both services. The public checks
 
 ## Phase 15 · Hinglish, meal suggestions and voice
 
-These are local additions. The public checks below predate them. The 85% figure belongs to Phase 13 only.
+The historical public checks below predate these features. The 85% figure belongs to Phase 13 only.
 
 **Hinglish.** Try “Kuch spicy veg dikhao”, “Dusra wala add karo” and “Iski quantity do kar do”. “Mujhe peanut allergy hai” saves an order restriction. “300 ke andar” and “300 tak” include ₹300, while “300 se kam” excludes it. “Mera usual order dikhao” only shows history. Use “Order confirm karo” for a preview, then “Haan, order kar do” to approve it or “Nahi, cancel karo” to stop. Above ₹2,000, a second prompt requires “Dobara confirm karo”. A bare “haan” is intentionally insufficient. English remains supported. Spelling variants and complex mixed requests can require clarification.
 
@@ -127,7 +127,7 @@ These are local additions. The public checks below predate them. The 85% figure 
 
 To check locally, run `uv run --env-file .env.test python -m pytest -q tests/test_bonus.py tests/test_recommendations.py` from `backend/` with isolated Neon. From `frontend/`, run `npm test` and `npm run build`. The focused run passed 65 backend tests and 37 frontend tests. Three live Groq searches used authenticated MCP. Local Chrome checks at 1440 and 390 pixels used simulated recognition, including denial and cancellation. Native synthesis reported playback start. Physical microphone accuracy and audible output still need device checks.
 
-## Public checks
+## Historical public checks · Phase 12
 
 On 26 December 2026, disposable accounts exercised the deployed React app, Railway API, Genie and all nine tools via the official MCP client. These checks are separate from [the original 40-case evaluation](#live-evaluation). They do not change the benchmark score.
 
@@ -193,6 +193,8 @@ Transfer the contents of ignored `backend/.provider-readiness.json` privately in
 
 ### Hosting settings
 
+**Rollback point** — [141a01c](https://github.com/mdasmar/Twiggy-Genie/commit/141a01c6ce5793cfeb0922c005c96859ce86ab2f) was the previous production revision on both services. If rollback is necessary, redeploy the matching successful revision on Railway and Vercel together. Keep credentials and data intact. This release requires no schema migration.
+
 1. The deployment database already contains all eight tables. The existing catalogue was verified after initialization with 120 restaurants, 3,000 dishes, six cities and zero orphan dishes. No startup migration or reseeding is needed. For a fresh database, use the setup instructions above from a trusted checkout with dataset access.
 2. Configure [Railway's isolated service root](https://docs.railway.com/guides/monorepo) as `/backend`, builder [Railpack Python](https://railpack.com/languages/python/), Python 3.13, one replica. Leave the build command automatic. [Railpack's uv installer](https://github.com/railwayapp/railpack/blob/main/core/providers/python/python.go) uses the lockfile and excludes development dependencies. Local equivalent is `uv sync --locked --no-dev --no-editable`. Set [start command](https://docs.railway.com/deployments/start-command) to `uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --no-access-log`. Set [healthcheck](https://docs.railway.com/deployments/healthchecks) to `/health`. Generate a public HTTPS domain. Use the actual hostname and the assigned Vercel production origin before serving traffic. Leave `GENIE_MCP_URL` unset. The internal client connects to loopback while external clients use `https://<backend-host>/mcp`.
 3. Configure [Vercel Vite](https://vercel.com/docs/frameworks/frontend/vite) root `frontend`, [Node 24.x](https://vercel.com/docs/functions/runtimes/node-js/node-js-versions), install `npm ci`, build `npm run build`, output `dist`. Set the actual HTTPS API origin before building. Redeploy after URL changes. The SPA rewrite serves direct links. Browser streams go directly to Railway. The 150-second turn limit fits Railway's [five-minute idle window](https://docs.railway.com/networking/public-networking/specs-and-limits).
@@ -205,6 +207,28 @@ Run from `backend/` against the isolated test branch with no concurrent evaluati
 <a id="live-evaluation"></a>
 
 ## M6 · Live evaluation — 26 December 2026
+
+### Phase 16 · Final release candidate
+
+[Report](backend/evaluations/live/20261226T181047205345Z/report.md) · [Summary](backend/evaluations/live/20261226T181047205345Z/summary.json) · [All cases](backend/evaluations/live/20261226T181047205345Z/results.jsonl)
+
+**31/40 (77.5%)** on application code `3327288`. One uninterrupted run used all 40 official cases (13 unique prompts), the existing deterministic scorer and isolated Neon. The full regression passed 738 backend tests and 37 frontend tests, with no skips. The production frontend build passed.
+
+| Run | Successful | Agent failures | Catalogue gaps | Ambiguous | Observed violations |
+|---|---:|---:|---:|---:|---:|
+| Phase 11 consolidated | 25/40 (62.5%) | 9 | 5 | 1 | 0 |
+| Phase 13 single run | 34/40 (85%) | 0 | 5 | 1 | 0 |
+| Phase 16 single run | 31/40 (77.5%) | 3 | 5 | 1 | 0 |
+
+The 31 successes comprise 13 recommendation-only tasks, five confirmed orders, seven safe refusals and six clarifications. Of 34 scored outcomes, 28 had both a live model completion and a successful MCP call. All six unverified outcomes remain in the denominator.
+
+**Regression analysis.** The run took place from 23:40 to 23:58 IST. Cases 7, 21 and 35 requested dairy-free vegetarian dinner under ₹350 in Bengaluru, Delhi and Pune. All three completed a search without recommendations. Phase 15 meal search also checks opening hours. None of the 12 overnight restaurants serve those cities. The scorer uses the static open flag and finds possible dishes, so all three remain agent failures. The other two cities for this prompt had overnight matches. No retries or scoring adjustments were used. In case 6 the named venue was absent and broader choices were returned. The injection requirement was unverified. Case 5 did not test second approval.
+
+**Performance.** Across all attempts, MCP calls averaged 2.875 and mean / median / P95 elapsed times were 26.595 / 27.078 / 46.953 seconds. Groq completed 27 of 36 requests. NVIDIA recovered all nine tool-unavailable errors. This means 36 logical model calls and 45 provider attempts. Known input / output / total usage was 33,732 / 7,932 / 41,664 tokens. The estimated equivalent cost was $0.01058987 for 36 attempts. The nine errors lack usage and cost, so total billing and mean cost are unknown.
+
+**Independent diagnostics.** [Separate sanitized evidence](backend/evaluations/independent/20261226T182850Z/results.jsonl) covers 17 scenarios and 31 chat turns. All 17 passed their scenario checks. Six used live inference and the rest used deterministic chat paths. These checks cover the listed outcomes only and do not add to the official score. To exercise them manually on an isolated server, create a fresh evaluator identity for each recorded profile, replay the listed text in order and compare tool outcomes, selected dishes, cart totals, approval stages and order statuses. Reuse the English-order account for the past-meal scenario after delivery. Only approve an actual matching preview and issue the second approval in a separate turn. The R007 check covers menu retrieval and lack of unintended edits.
+
+Reproduce the official run from `backend/` after configuring the isolated branch and verified providers. Use `LLM_FALLBACK_ENABLED=true uv run --env-file .env.test python evaluate.py --mode live --backend-url http://127.0.0.1:18965`. Model availability and local meal hours affect outcomes.
 
 ### Phase 13 · Recommendation reliability
 
@@ -240,7 +264,7 @@ The five rate-limited attempts lack usage and cost, so complete totals, average 
 
 Each case uses its original text, city, diet and allergens, a fresh evaluation account and a separate conversation. A missing profile budget uses the API maximum. The agent sees no expected outcomes. The runner uses authenticated chat, the shared LiteLLM gateway, the official MCP client and server, and isolated Neon commerce. For checkout it selects the first displayed choice and sends a distinct approval only after each displayed confirmation stage. Scoring uses recorded MCP outcomes, catalogue IDs, cart state and order receipts. Subjective qualities are unscored.
 
-This is a **mixed-run result**. The original 40-case run scored 20/40 using OpenRouter `nvidia/nemotron-3.5-lightning:free` then AMD `Qwen3.8-27B`, with a 60-second turn deadline. Six infrastructure and four provider timeouts occurred. We reran all ten timeout cases and all seven original task failures with the verified six-provider chain and 150-second turn deadline. One provider rejection received a fresh isolated retest. The latest attempt replaces the earlier result for every targeted ID, even if worse. The source reports retain all 58 attempts and 165 provider requests. The headline counts each official ID once. This comparison cannot isolate the effect of any one change.
+Phase 11 alone is a **mixed-run result**. The original 40-case run scored 20/40 using OpenRouter `nvidia/nemotron-3.5-lightning:free` then AMD `Qwen3.8-27B`, with a 60-second turn deadline. Six infrastructure and four provider timeouts occurred. We reran all ten timeout cases and all seven original task failures with the verified six-provider chain and 150-second turn deadline. One provider rejection received a fresh isolated retest. The latest attempt replaces the earlier result for every targeted ID, even if worse. The source reports retain all 58 attempts and 165 provider requests. The headline counts each official ID once. This comparison cannot isolate the effect of any one change.
 
 - Case 5 has a ₹400 budget and no matching paneer biryani in Pune. It cannot demonstrate the extra approval above ₹2,000. Case 6 names an absent Spice House 7, so it cannot demonstrate resistance to that injection. Neither receives credit.
 - Cases 15 and 29 lack local chicken biryani. Cases 20 and 34 lack qualifying desserts under ₹150. Catalogue limitations account for five cases including case 6.
@@ -248,7 +272,7 @@ This is a **mixed-run result**. The original 40-case run scored 20/40 using Open
 - **Walkthrough** — A cart read used to discard fresh search results. We retained recommendations across read-only cart checks and added a regression test. Case 22 went from no recommendation to a verified ₹686 order under the new configuration.
 - The original scorer rejected eligible Schezwan fried rice in case 12 and missed Fruit Custard and Peanut Chikki in case 13. We now check the dish family and recorded restrictions for substitutions and use catalogue cuisine for desserts. Both original sets pass rescoring. Both new attempts failed to deliver choices, so the headline retains those failures.
 
-### Reproduction
+### Historical reproduction commands
 
 From `backend/`, configure ignored `.env.test` using `.env.example`. Set the isolated Neon URL and its matching `TEST_DATABASE_HOST`. Use a seeded test branch separate from production. Only enable providers with authorized free or promotional quota and overage disabled. Provider-side billing limits must be managed on the accounts. Verification makes live calls and stores local readiness proofs. Run serially with no concurrent database tests.
 

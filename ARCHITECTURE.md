@@ -21,11 +21,15 @@ flowchart LR
 
 [Vercel](https://twiggy-genie-six-ruddy.vercel.app) serves the React client. [Railway](https://twiggy-backend-production-e9fdd077.up.railway.app/health) serves FastAPI, Genie and the MCP transport. The public REST origin is `https://twiggy-backend-production-e9fdd077.up.railway.app`. The browser uses direct HTTPS requests to Railway so the Vercel static host never proxies the chat stream. Vite provides a local development proxy. CORS covers the exact health path and API routes. MCP maintains independent origin and hostname checks.
 
+## Release verification
+
+The Phase 16 application revision is `3327288`. Its [official live benchmark](backend/evaluations/live/20261226T181047205345Z/report.md) scored 31 of 40, with zero observed constraint violations. [Independent checks](backend/evaluations/independent/20261226T182850Z/results.jsonl) remain separate. See the [README](README.md#live-evaluation) for the hours-related regression, exact costs available, deployment settings and reproduction steps. The paired frontend and backend rollback revision is `141a01c`. The eight tables, lockfiles, provider configuration and official scorer remain unchanged.
+
 ## External MCP connection
 
 Use `https://twiggy-backend-production-e9fdd077.up.railway.app/mcp` with Streamable HTTP. Obtain a regular login token or POST a fresh profile to `https://twiggy-backend-production-e9fdd077.up.railway.app/api/eval/token`. For example, use `{"diet":"veg","city":"Bengaluru","allergens":["peanut"],"budget":500}`. Supply the returned token as HTTP bearer authentication for initialization, discovery and all calls. See the [executable SDK example](README.md#authentication-and-mcp). Run `curl -fsS https://twiggy-backend-production-e9fdd077.up.railway.app/health` for liveness.
 
-## Phase 14 · Local extensions
+## Phase 14 · Preference memory and live order tracking
 
 The tenth authenticated tool, `get_preferences`, returns a bounded selection from the caller's delivered history. It reads the existing orders and order items. The shared simulator excludes pending and cancelled receipts. The newest receipt wins frequency ties. An exact meal groups by restaurant and sorted dish-ID/quantity pairs. Dinner uses placement time in India from 18:00 to before 23:00. One occurrence is evidence for a suggestion, never a confirmed favourite.
 
@@ -35,7 +39,7 @@ React opens `GET /api/orders/{order_id}/events` with bearer authentication using
 
 The client tracks active IDs from authenticated order history on refresh and receives new IDs from confirmed placement events. It retries interrupted streams with capped backoff, ignores duplicate statuses and aborts on unmount. Cards show the latest observation. Reconnection restores current status without replaying missed intermediate transitions. The simulator and My orders polling are unchanged.
 
-## Phase 15 · Local conversational extensions
+## Phase 15 · Conversational extensions
 
 **Language and authorization.** The conversation stores a language hint. `hinglish.py` normalizes scoped vocabulary, references, negation and numeric bounds on user input. Explicit commands reuse the existing cart, memory and approval handlers. A whole-turn match is required for a Hinglish approval. The provider never translates an answer into a placement authorization. Unresolved or mixed approvals stop the pending approval. Responses wrap verified catalogue rows and retain exact names, prices and status values.
 

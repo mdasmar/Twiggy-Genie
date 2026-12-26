@@ -4,6 +4,8 @@ import asyncio
 import json
 import os
 from urllib.parse import urlsplit
+from email.utils import parsedate_to_datetime
+import time
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
@@ -132,7 +134,11 @@ def validate_response(response: litellm.ModelResponse) -> litellm.ModelResponse:
 async def generate(messages: list[dict], tools: list[dict] | None = None,
                    *, settings: ModelSettings | None = None) -> litellm.ModelResponse:
     """Return a validated completion, retaining native call IDs and usage."""
-    settings = settings or ModelSettings.from_env()
+    if settings is None:
+        from app import providers
+        if providers.attempt_log.get() is not None or os.getenv("LLM_PRIMARY_PROVIDER"):
+            return await providers.complete(messages, tools)
+        settings = ModelSettings.from_env()
     try:
         options = request_options(settings, tools)
     except GatewayError:
@@ -153,8 +159,34 @@ async def generate(messages: list[dict], tools: list[dict] | None = None,
             raise GatewayError("invalid_response") from None
         except Exception as exc:
             code = provider_error(exc)
+            status = getattr(exc, "status_code", None)
+            if status in (400, 422) and code != "unsupported_parameter":
+                code = "invalid_request"
+            if getattr(exc, "code", None) in ("tool_use_failed", "tools_not_supported"):
+                code = "tool_unavailable"
+            if status == 402 or getattr(exc, "code", None) in {"insufficient_quota", "credits_exhausted"}:
+                code = "quota_exhausted"
+            if status == 403:
+                code = "access_denied"
+            if getattr(exc, "code", None) in ("model_not_found", "deployment_not_found"):
+                code = "unavailable"
+            if (getattr(exc, "code", None) in ("content_filter", "safety", "content_policy_violation")
+                    or type(exc).__name__ in ("ContentPolicyViolationError", "BlockedPromptException")):
+                code = "safety_refusal"
             if code not in ("network", "timeout") or attempt == settings.max_retries:
-                raise GatewayError(code) from None
+                failure = GatewayError(code)
+                failure.status = status
+                failure.response = getattr(exc, "response", None)
+                retry = getattr(failure.response, "headers", {}).get("retry-after")
+                if retry:
+                    try:
+                        failure.retry_after = max(0, float(retry))
+                    except ValueError:
+                        try:
+                            failure.retry_after = max(0, parsedate_to_datetime(retry).timestamp() - time.time())
+                        except (ValueError, TypeError, OverflowError):
+                            pass
+                raise failure from None
             await asyncio.sleep(0.25 * (attempt + 1))
         else:
             return validate_response(response)

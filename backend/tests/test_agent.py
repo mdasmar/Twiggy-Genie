@@ -181,3 +181,20 @@ def test_corrected_tool_error(monkeypatch):
     messages = model.call_args.args[0]
     assert json.loads(messages[3]["content"]) == {"error": "Restaurant not found"}
     assert execute.await_count == 2
+
+
+def test_cart_read_preserves_recommendations(monkeypatch):
+    from app.conversation import Conversation
+
+    state = Conversation()
+    tools = {name: SimpleNamespace(name=name, description=name, input_schema={"type": "object"})
+             for name in ("search_restaurants", "view_cart")}
+    dish = {"id": "D0001", "restaurant_id": "R001", "name": "Rice", "price": 100}
+    results = [{"restaurants": [{"name": "Cafe", "matching_dishes": [dish]}]},
+               {"items": [], "total": 0}]
+    monkeypatch.setattr(genie_mcp, "execute", AsyncMock(side_effect=results))
+    monkeypatch.setattr(llm, "generate", AsyncMock(side_effect=[
+        reply(("search", "search_restaurants", {})), reply(("cart", "view_cart", {})),
+        reply(text="Found one")]))
+    answer = asyncio.run(agent._loop(None, tools, "Find rice", agent.Limits(), (), state))
+    assert "Rice" in answer and state.choices[0]["id"] == "D0001"

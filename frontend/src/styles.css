@@ -54,7 +54,7 @@ header h1, header h2 { font-size: 1.14rem; font-weight: 720; letter-spacing: -.0
 .sidebar { min-height: 100%; display: flex; flex-direction: column; padding: 0 18px 18px; }
 .brand-row { padding: 0 6px; }
 .brand { display: inline-flex; align-items: center; gap: 10px; font-size: 1.34rem; letter-spacing: -.055em; font-weight: 830; }
-.brand b { color: #d94c09; font-weight: inherit; }
+.brand b { color: var(--deep); font-weight: inherit; }
 .primary, .icon, .tile { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .primary { gap: 8px; padding: 0 14px; min-height: 46px; font-weight: 680; font-size: .93rem; background: #ce4807; color: white; border-radius: 13px; }
 .primary:hover:not(:disabled) { background: #ae3803; }
@@ -142,11 +142,20 @@ body:has(dialog[open]) { overflow: hidden; }
   .composer-area { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
   .top h1 { margin-right: auto; }
   .mobile-brand { margin-inline: auto; }
-  .connection { display: none; }
+  .connection:not(.retry), .retry span { display: none; }
+  .retry { min-width: 40px; justify-content: center; color: var(--deep); }
+  .retry svg { width: 18px; height: 18px; }
 }
 @media (max-height: 520px) {
   .composer-area { position: static; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; }
+}
+
+:where(button, a, input, select, textarea, summary) { scroll-margin-block: calc(var(--header) + 60px) 20px; }
+@media (max-width: 400px) {
+  .top:has(.retry) .mobile-brand img { display: none; }
+  .top:has(.retry) .mobile-brand { font-size: .94rem; }
+  .top:has(.retry) { gap: 2px; padding-inline: 5px; }
 }

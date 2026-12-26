@@ -12,6 +12,7 @@ from app.cart import (
     add_cart_item,
     clear_cart,
     get_cart,
+    get_cart_view,
     replace_cart_item,
     update_cart_item_quantity,
     update_cart_restrictions,
@@ -23,6 +24,7 @@ from app.schemas import (
     CartItemQuantityRequest,
     CartItemReplaceRequest,
     CartResponse,
+    CartViewResponse,
     CartRestrictionsUpdateRequest,
 )
 
@@ -35,6 +37,14 @@ def read_cart(
     db: Session = Depends(get_db),
 ):
     return get_cart(db, current_user.id)
+
+
+@router.get("/cart/view", response_model=CartViewResponse)
+def read_cart_view(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return get_cart_view(db, current_user.id)
 
 
 @router.post("/cart/items", response_model=CartResponse)

@@ -1,12 +1,15 @@
 import os
+import re
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.types import Receive, Scope, Send
 
+from app import providers
 from app.auth import bearer_scheme
 from app.auth import router as auth_router
 from app.cart_routes import router as cart_router
@@ -19,9 +22,34 @@ from app.order_routes import router as order_router
 from app.security import verify_access_token
 
 
+HOST = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*"
+
+
+def frontend_origins():
+    origins = [o.strip() for o in os.getenv("FRONTEND_ORIGINS", "").split(",") if o.strip()]
+    for origin in origins:
+        if not re.fullmatch(rf"https://{HOST}|http://(?:localhost|127\.0\.0\.1)(?::[0-9]{{1,5}})?", origin):
+            raise ValueError("Use explicit HTTPS frontend origins or local development origins")
+    return origins
+
+
+class ApiCors(CORSMiddleware):
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["path"].startswith("/api/"):
+            return await super().__call__(scope, receive, send)
+        return await self.app(scope, receive, send)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     public_host = os.getenv("MCP_PUBLIC_HOST", "").strip()
+    if public_host and not re.fullmatch(HOST, public_host):
+        raise ValueError("MCP_PUBLIC_HOST must be a bare hostname")
+    if os.getenv("RAILWAY_ENVIRONMENT_ID"):
+        if not public_host or not frontend_origins():
+            raise RuntimeError("Configure MCP_PUBLIC_HOST and FRONTEND_ORIGINS")
+        if not os.getenv("LLM_READINESS_JSON") or not any(providers.candidates()):
+            raise RuntimeError("No verified Railway provider. Check LLM_READINESS_JSON and model settings")
     transport = None
     if public_host:
         transport = TransportSecuritySettings(
@@ -42,6 +70,12 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
+app.add_middleware(
+    ApiCors,
+    allow_origins=frontend_origins(),
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
+    allow_headers=["Authorization", "Content-Type"],
+)
 
 app.include_router(auth_router)
 app.include_router(eval_router)

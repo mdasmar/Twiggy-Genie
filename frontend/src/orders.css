@@ -1,0 +1,28 @@
+dialog.checkout { margin: auto; width: min(92vw, 470px); height: auto; max-height: 90dvh; border-radius: 24px; padding: 24px; }
+.checkout .dismiss { width: 100%; padding: 12px; margin-top: 8px; }
+.receipt, .approval, .placed { display: grid; gap: 10px; margin-block: 12px; border-radius: 16px; padding: 16px; overflow-wrap: anywhere; }
+.receipt { background: white; border: 1px solid var(--line); font-size: .9rem; }
+.receipt strong.spread { padding-top: 10px; border-top: 1px dashed var(--line); font-size: 1rem; }
+.receipt p { display: flex; gap: 8px; align-items: center; color: var(--muted); }
+.approval { background: #fff4e9; border: 1px solid #f7dac4; }
+.approval .action { background: white; }
+.placed { color: var(--green); background: #eff9f0; }
+.placed .action { background: white; width: fit-content; }
+.history { width: min(100%, 810px); margin-inline: auto; padding: clamp(16px, 3vw, 40px); }
+.history article { background: white; padding: clamp(14px, 2vw, 25px); border-radius: 20px; margin-top: 18px; border: 1px solid var(--line); box-shadow: var(--shadow); }
+.history small { color: var(--muted); }
+.history .empty a { margin-top: 16px; }
+.progress { display: flex; padding: 0; margin: 22px 0; list-style: none; color: var(--muted); }
+.progress li { flex: 1; text-align: center; font-size: .78rem; text-transform: capitalize; }
+.progress span { display: grid; place-items: center; margin: 0 auto 6px; height: 20px; width: 20px; background: var(--line); border-radius: 50%; }
+.progress .reached { color: var(--green); }
+.progress .reached span { color: white; background: var(--green); }
+.progress [aria-current] { font-weight: 800; }
+.cancelled, .history [role=alert], .checkout [role=alert] { display: block; color: #a02b1c; padding-block: 12px; }
+.checkout button:disabled, .approval button:disabled { opacity: .6; }
+@media (max-width: 520px) {
+  .progress { display: grid; gap: 7px; }
+  .progress li { display: flex; gap: 10px; align-items: center; }
+  .progress span { margin: 0; }
+  .reply .receipt, .reply .approval { margin-left: -42px; }
+}

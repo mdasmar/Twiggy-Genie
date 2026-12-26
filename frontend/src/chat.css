@@ -1,0 +1,22 @@
+.assistant.chatting { height: calc(100dvh - var(--header)); flex: none; }
+.thread { overflow-y: auto; flex: 1; width: min(100%, 680px); margin-inline: auto; padding: 24px 6px; }
+.turn { overflow-wrap: anywhere; }
+.turn + .turn { margin-top: 32px; }
+.turn p { white-space: pre-wrap; line-height: 1.6; }
+.question { background: #ffeadb; padding: 12px 18px; border-radius: 20px 20px 4px 20px; max-width: 85%; width: fit-content; margin: 0 0 21px auto; }
+.reply { display: grid; grid-template-columns: 33px minmax(0, 1fr); gap: 12px; }
+.reply strong { display: block; line-height: 33px; margin-bottom: 5px; }
+.reply details { font-size: .85rem; color: var(--muted); margin: 4px 0 10px; }
+.reply summary { cursor: pointer; font-weight: 600; padding-block: 5px; }
+.activity { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; border-top: 1px solid var(--line); padding: 9px 0; }
+.activity small { display: block; }
+.thinking { display: flex; align-items: center; gap: 7px; color: var(--muted); }
+.reply .issue { color: #9a3412; margin-top: 8px; }
+
+.picks { list-style: none; display: grid; padding: 0; gap: 10px; margin: 10px 0; }
+.picks li { background: var(--paper); padding: 14px; border: 1px solid var(--line); border-left: 4px solid var(--orange); border-radius: 12px; font-weight: 550; }
+.thread summary { min-height: 38px; }
+@media (max-width: 520px) {
+  .picks { margin-left: -42px; }
+  .thread { padding-top: 14px; }
+}

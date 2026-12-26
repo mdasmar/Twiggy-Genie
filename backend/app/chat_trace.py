@@ -25,6 +25,7 @@ class TurnTrace:
         self.emit = emit or (lambda event, data: None)
         self.started = perf_counter()
         self.tools = []
+        self.attempts = []
         self.model_calls = 0
         self.provider_errors = []
         self.blocked = []
@@ -55,6 +56,7 @@ class TurnTrace:
             return None
 
         return {
+            "provider_attempts": self.attempts,
             "latency_ms": round((perf_counter() - self.started) * 1000),
             "model_calls": self.model_calls, "tool_calls": len(self.tools), "tools": self.tools,
             "input_tokens": total("prompt_tokens"), "output_tokens": total("completion_tokens"),

@@ -19,7 +19,10 @@ class ToolFailure(Exception):
 
 
 def connect(token: str) -> Client:
-    url = os.getenv("GENIE_MCP_URL", "http://127.0.0.1:8000/mcp")
+    port = os.getenv("PORT", "8000")
+    if not port.isascii() or not port.isdecimal() or len(port) > 5 or not 1 <= int(port) <= 65535:
+        raise ToolFailure("Invalid application port.")
+    url = os.getenv("GENIE_MCP_URL") or f"http://127.0.0.1:{port}/mcp"
     endpoint = urlsplit(url)
     local = endpoint.hostname in {"127.0.0.1", "localhost", "::1"}
     if (not endpoint.hostname or endpoint.username is not None or endpoint.path != "/mcp"

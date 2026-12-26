@@ -25,3 +25,12 @@ data/
 # Personal development instructions
 AGENTS.md
 PROBLEM.md
+backend/.provider-readiness.json
+backend/.provider-readiness.tmp
+*.log
+*.pem
+*.key
+.vercel/
+.railway/
+.envrc
+*.env

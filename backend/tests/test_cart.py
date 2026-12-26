@@ -946,3 +946,25 @@ def test_same_dish_isolated_between_users(client):
     assert other.json()["revision"] == 1
     assert other.json()["items"][0]["quantity"] == 1
     assert other.json()["total"] == 343
+
+
+def test_cart_view_includes_only_owners_restrictions(client):
+    def account():
+        result = client.post("/api/eval/token", json={
+            "diet": "veg", "city": "Bengaluru", "allergens": [], "budget": 500,
+        })
+        return {"Authorization": f"Bearer {result.json()['token']}"}
+
+    assert client.get("/api/cart/view").status_code == 401
+    owner, second = account(), account()
+    saved = client.patch("/api/cart/restrictions", headers=owner, json={
+        "budget": {"amount": 450, "under": True}, "allergens": ["soy"],
+    })
+    assert saved.status_code == 200
+    view = client.get("/api/cart/view", headers=owner)
+    assert view.json() == {
+        **saved.json(), "current_budget": 450, "budget_under": True, "current_allergens": ["soy"],
+    }
+    other = client.get("/api/cart/view", headers=second).json()
+    assert other["current_allergens"] == []
+    assert other["current_budget"] is None

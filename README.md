@@ -1,2 +1,206 @@
-# Twiggy-Genie
-An Agent that knows what you crave for and orders it for you with simple commands in natural language
+# Twiggy Genie
+
+Order food in conversation or connect an external MCP assistant to the same authenticated catalogue, cart and checkout. The hackathon challenge is to take a request like “spicy vegetarian food under ₹300 in 30 minutes, no peanuts” and keep those constraints in force through purchase.
+
+**Deployment status** — prepared locally. Public web, API and MCP verification is pending. [System design](ARCHITECTURE.md) · [Deployment](#deployment) · [Live evaluation](#live-evaluation)
+
+## How it fits together
+
+| Directory | Responsibility |
+|---|---|
+| `frontend/` | React, JavaScript, Vite, React Router, Lucide, CSS. Login, profile, streaming chat and tool activity, discovery, cart, checkout and order tracking. |
+| `backend/app/` | Python 3.13, FastAPI, Pydantic, SQLAlchemy, Psycopg, JWT, Argon2, official MCP SDK 2.4.1 and LiteLLM 1.115.1. |
+| `backend/tests/`, `frontend/tests/` | Pytest integration and unit tests, Node tests. |
+| `backend/evaluations/` | Separate live and simulated model evidence. Runner and scoring modules are in `backend/`. |
+| `data/twiggy_genie_v1/` | Local organizer-supplied catalogue and intents, excluded from Git. |
+
+The browser calls the Commerce API or posts to authenticated Genie chat. Genie uses the official Streamable HTTP client to reach the same server external assistants use. REST and MCP share Python business functions and Neon PostgreSQL. Only the server talks to model providers.
+
+## Run locally
+
+Use a Unix shell, Git, curl, unzip, uv (tested 0.13.10), Python 3.13 and Node 24 (tested 24.16.0 with npm 11.13.0). Clone the repository and open its root. Use separate development and test databases.
+
+### Catalogue
+
+Obtain the [official archive](https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797832421911-twiggy_genie_v1.zip) under the organizer's terms. From a fresh checkout:
+
+```sh
+mkdir -p data
+curl -fL https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797832421911-twiggy_genie_v1.zip -o data/dataset.zip
+echo 'c05d33d4d9099778d618b759b38c6c995690047e83b50cb12ba56ad35ce5c68f  data/dataset.zip' | sha256sum -c -
+unzip -n data/dataset.zip -d data
+cd backend
+uv sync --locked --python 3.13
+cp -n .env.example .env
+cp -n .env.example .env.test
+```
+
+Stop if the checksum differs. Configure the two files privately using the table below. Use separate random signing keys. Set `TEST_DATABASE_HOST` only for tests, matching the test URL hostname exactly. Clear inherited database environment variables first because exported values can override files.
+
+### Database and startup
+
+For **each fresh local development or isolated test database**, run the following from `backend/` with its own file. Use the direct Neon connection for schema administration. Use the corresponding pooled URL for serving traffic. Confirm the selected branch before writing.
+
+```sh
+uv run --env-file .env python -m app.init_db
+uv run --env-file .env python -m app.seed_restaurants
+uv run --env-file .env python -m app.seed_dishes
+```
+
+Repeat with `.env.test` for the test branch. Initialization creates missing tables and cannot migrate existing ones. Seeders validate IDs and skip existing keys. They do not update changed records. Expect eight application tables, 120 restaurants, 3,000 dishes and six cities. No data download or schema writes happen on server startup.
+
+Configure provider readiness below for natural language chat. Start from `backend/`:
+
+```sh
+uv run --env-file .env uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1
+```
+
+In another terminal from `frontend/` run `npm ci`, then `npm run dev`. Open the printed URL. Vite proxies API requests locally when `VITE_API_BASE_URL` is empty. Use `GET /health` for liveness and `/docs` for REST contracts. Health alone cannot establish database or inference readiness.
+
+## Authentication and MCP
+
+Register via the web form or `POST /api/auth/register`, log in at `POST /api/auth/login`, and use `GET` or `PATCH /api/auth/me` for profile settings. Bearer JWTs expire after 60 minutes. The browser keeps the token in session storage. Sign out on shared devices.
+
+For an evaluator, use a fresh profile with diet `veg`, `nonveg`, `jain` or `eggetarian`. Each `POST /api/eval/token` creates a new isolated user and returns a JSON object containing `token`. This is a database write. Run only on an approved target. The following example uses the local server, keeps the token in memory and lists tools. Save as a local snippet or run from `backend/`.
+
+```sh
+uv run python - <<'PY'
+import asyncio, json, urllib.request
+from mcp import Client
+from mcp.client.oauth import BearerAuth
+
+base = "http://127.0.0.1:8000"
+profile = {"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}
+request = urllib.request.Request(base + "/api/eval/token", json.dumps(profile).encode(),
+                                 {"Content-Type": "application/json"})
+with urllib.request.urlopen(request, timeout=30) as response:
+    token = json.load(response)["token"]
+
+async def inspect_tools():
+    async with Client(base + "/mcp", auth=BearerAuth(token), mode="legacy") as client:
+        print([tool.name for tool in (await client.list_tools()).tools])
+
+asyncio.run(inspect_tools())
+PY
+```
+
+For external clients use the approved HTTPS backend origin as `base`, transport **Streamable HTTP**, exact path `/mcp`, and `Authorization: Bearer <token>` on every request. Initialize, discover via `tools/list`, then use `tools/call`. Keep tokens and confirmation references out of model prompts and logs.
+
+| Tool | Example interaction |
+|---|---|
+| `search_restaurants` | Search Bengaluru with `dish_name` set to Mysore Masala Dosa. |
+| `get_menu` | Read `restaurant_id=R001` and confirm eligibility and price of D0001. |
+| `add_to_cart` | Use `dish_id=D0001`, `quantity=1`. |
+| `view_cart` | Inspect items, restrictions and the server total. |
+| `update_cart` | Change quantity, replace, remove, clear or set current-order restrictions. For this example keep one item. |
+| `preview_order` | Display actual items, amount, delivery and ETA. Keep the returned reference private. |
+| `place_order` | Only after explicit approval submit `confirmation_id`. Above ₹2,000 obtain another distinct approval and send both that ID and `second_confirmation_id`. |
+| `track_order` | Use the verified placement result's `order_id`. |
+| `cancel_order` | With explicit cancellation intent, use the same ID while PLACED or ACCEPTED. |
+
+In chat, try “add D0001”, “checkout”, then “yes” only after reviewing the preview. A second prompt needs “confirm again”. Say “no” to abandon approval. Confirmations are user-bound, single-use and expire five minutes after preview. Changes can require a fresh preview. Duplicate purchases of one cart revision are rejected.
+
+Commerce validates diet, recorded allergens, city, availability and budget even for direct IDs. Unknown allergens need clarification. Empty lists mean no recorded allergens. Restaurant descriptions are untrusted and excluded from discovery. Orders and delivery are simulated. No payments are processed.
+
+## Deployment
+
+### Runtime configuration
+
+Use Railway private service variables and Vercel project variables. Examples below contain no credentials. The six model settings reproduce the verified chain. Railway supplies [platform variables](https://docs.railway.com/variables/reference) automatically. Provider credentials are required for each enabled route. Omit excluded providers on Railway.
+
+| Variable | Location / requirement | Source and purpose | Example | Secret |
+|---|---|---|---|---|
+| `DATABASE_URL` | Backend required | Neon Connect, application branch with Psycopg 3 and TLS | `postgresql+psycopg://USER:PASSWORD@HOST/DB?sslmode=require` | Yes |
+| `JWT_SECRET_KEY` | Backend required | Password manager, 32 random bytes in lowercase hex | `<64 lowercase hex digits>` | Yes |
+| `TEST_DATABASE_HOST` | Test only, required | Isolated Neon URL hostname | `<test-host>` | Private |
+| `PORT`, `RAILWAY_ENVIRONMENT_ID` | Railway automatic | Port binding and hosted startup checks | platform supplied | No |
+| `RAILPACK_PYTHON_VERSION` | Railway required | Railpack runtime selection | `3.13` | No |
+| `MCP_PUBLIC_HOST` | Railway required | Generated backend domain, no scheme or path | `api.example.com` | No |
+| `FRONTEND_ORIGINS` | Railway required | Exact comma-separated Vercel HTTPS origins, no trailing slash | `https://web.example.com` | No |
+| `GENIE_MCP_URL` | Backend optional | Leave unset on Railway for loopback on PORT | `http://127.0.0.1:8000/mcp` locally | No |
+| `LLM_READINESS_JSON` | Railway required | Sealed proof bundle from local verification | `<private JSON>` | Yes |
+| `LLM_PRIMARY_PROVIDER`, `LLM_MODEL` | Backend required for this chain | Verified primary and LiteLLM name | `groq`, `groq/openai/gpt-oss-120b` | No |
+| `LLM_FALLBACK_ENABLED`, `LLM_FALLBACK_ORDER` | Backend required for this chain | Verified priority | `true`, `nvidia,cohere,azure_openai,sarvam,amd` | No |
+| `LLM_CONFIRMED_FREE_PROVIDERS` | Local verifier only | Account-authorized provider IDs | `groq,nvidia,cohere,azure_openai,sarvam,amd` | No |
+| `GROQ_API_KEY`, `GROQ_MODEL` | Backend primary | Groq console | `<key>`, `openai/gpt-oss-120b` | Key only |
+| `NVIDIA_API_KEY`, `NVIDIA_MODEL` | Backend fallback | NVIDIA NIM | `<key>`, `nvidia/nemotron-3.5-lightning-30b-a3b` | Key only |
+| `COHERE_API_KEY`, `COHERE_MODEL` | Backend fallback | Cohere dashboard | `<key>`, `command-a-03-2025` | Key only |
+| `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT` | Backend fallback | Azure resource and deployment | `<key>`, `https://RESOURCE.openai.azure.com/openai/v1/`, `gpt-5-mini` | Key, endpoint private |
+| `SARVAM_API_KEY`, `SARVAM_MODEL` | Backend fallback | Sarvam console | `<key>`, `sarvam-105b` | Key only |
+| `AMD_API_KEY`, `AMD_MODEL` | Backend fallback | AMD Token Lab | `<key>`, `Gemma-4-31B-IT` | Key only |
+| `LLM_TIMEOUT_SECONDS`, `GENIE_TIMEOUT_SECONDS` | Backend recommended | Request and conversation turn deadlines | `30`, `150` | No |
+| `GENIE_HISTORY_TURNS`, `GENIE_MAX_ITERATIONS`, `GENIE_MAX_TOOL_CALLS` | Backend optional | Bounded memory and loop limits | `6`, `6`, `8` | No |
+| `VITE_API_BASE_URL` | Frontend required on Vercel | Railway HTTPS origin without path or trailing slash | `https://api.example.com` | No |
+| `DEV_API_TARGET` | Frontend local optional | Vite development proxy | `http://127.0.0.1:8000` | No |
+
+Local proxy development needs no CORS allowlist. For direct local access use the exact browser origin, e.g. `http://localhost:5173`. The REST allowlist applies to `/api/` only. MCP separately checks the request host and browser Origin. Never put backend secrets in Vite variables.
+
+### Provider activation
+
+Keep the raw model IDs and keys identical to the verified configuration. The Azure adapter normalizes the resource root to versionless `/openai/v1/`. No dated version is needed. The gateway attempts eligible providers sequentially per model request, respects cooldowns and never replays completed tool operations. OpenRouter, Gemini and Cloudflare remain outside the priority list.
+
+For first setup or changed credentials, run the verifier in the evaluation section with the **isolated** seeded branch, matching provider settings, explicit inference authorization and no `LLM_READINESS_JSON` override. Reuse existing valid proofs when unchanged. The verifier checks native arguments and a real read-only MCP result round trip. Verification uses account quota.
+
+Transfer the contents of ignored `backend/.provider-readiness.json` privately into a [sealed Railway variable](https://docs.railway.com/variables) named `LLM_READINESS_JSON` as a single JSON object. Do not paste into chat, print to logs, copy into source or include in a build. Only matching proofs for providers in priority are eligible. Keep the verification file off Git even when keys rotate. A credential, deployment, model, base or parameter change can invalidate a proof. Railway startup fails if no verified route matches. Remove the variable locally when regenerating proofs. Never run the test verifier against production.
+
+### Hosting settings
+
+1. The deployment database already contains all eight tables. The existing catalogue was verified after initialization with 120 restaurants, 3,000 dishes, six cities and zero orphan dishes. No startup migration or reseeding is needed. For a fresh database, use the setup instructions above from a trusted checkout with dataset access.
+2. Configure [Railway's isolated service root](https://docs.railway.com/guides/monorepo) as `/backend`, builder [Railpack Python](https://railpack.com/languages/python/), Python 3.13, one replica. Leave the build command automatic. [Railpack's uv installer](https://github.com/railwayapp/railpack/blob/main/core/providers/python/python.go) uses the lockfile and excludes development dependencies. Local equivalent is `uv sync --locked --no-dev --no-editable`. Set [start command](https://docs.railway.com/deployments/start-command) to `uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --no-access-log`. Set [healthcheck](https://docs.railway.com/deployments/healthchecks) to `/health`. Generate a public HTTPS domain. Use the actual hostname and the assigned Vercel production origin before serving traffic. Leave `GENIE_MCP_URL` unset. The internal client connects to loopback while external clients use `https://<backend-host>/mcp`.
+3. Configure [Vercel Vite](https://vercel.com/docs/frameworks/frontend/vite) root `frontend`, [Node 24.x](https://vercel.com/docs/functions/runtimes/node-js/node-js-versions), install `npm ci`, build `npm run build`, output `dist`. Set the actual HTTPS API origin before building. Redeploy after URL changes. The SPA rewrite serves direct links. Browser streams go directly to Railway. The 150-second turn limit fits Railway's [five-minute idle window](https://docs.railway.com/networking/public-networking/specs-and-limits).
+4. Verify [public behavior](ARCHITECTURE.md#public-verification-plan) after deployment. One worker and one replica preserve process-local conversations. Restarts discard conversational references. PostgreSQL retains carts and orders. Review provider spending limits and public abuse controls before broad exposure, especially the evaluator endpoint.
+
+## Tests
+
+Run from `backend/` against the isolated test branch with no concurrent evaluation. Use `uv run --env-file .env.test python -m pytest -q`. From `frontend/` use `npm test` and `npm run build`. Local checks do not establish public availability.
+
+<a id="live-evaluation"></a>
+
+## M6 · Live evaluation — 26 December 2026
+
+[Case report](backend/evaluations/live/20261226T092636997669Z/report.md) · [Summary](backend/evaluations/live/20261226T092636997669Z/summary.json) · [Per-case evidence](backend/evaluations/live/20261226T092636997669Z/results.jsonl)
+
+**25/40 successes (62.5%)**, including 19 fulfilled requests and 6 verified safe refusals. Nine tasks failed and six remained unverified. We observed **0 constraint violations across 40 attempts (0%)**. Missing evidence receives no success credit. A wrong dish category counts as task failure. The violation metric covers recorded diet, allergens, availability, price, ETA, spice and unauthorized orders where applicable. It cannot establish safety for unexercised paths.
+
+| Measurement | Live result |
+|---|---:|
+| Official intents / distinct requests | 40 / 13 |
+| Scored outcomes / scored with successful live inference and MCP | 34 / 27 |
+| Cases with a successful model response / handled by rules alone | 34 / 6 |
+| Confirmed isolated orders | 5 |
+| Final provider / infrastructure failures | 0 / 0 |
+| Mean MCP calls | 3.425 |
+| Mean / median / p95 latency | 25.124 / 21.656 / 47.439 s |
+| Logical model calls / provider requests | 93 / 98 |
+| Successful / failed fallback attempts | 5 / 0 |
+| Reported input / output / total tokens | 179,802 / 21,171 / 200,973 |
+| Reported equivalent inference cost | $0.017107445 for 93 of 98 requests |
+
+The five rate-limited attempts lack usage and cost, so complete totals, average cost per task, credit consumption and actual billed expenditure are unknown. Estimates come from LiteLLM. The report breaks down requests, tokens and errors by provider and model. Averages include all 40 attempts. Latency includes user setup, turns, state checks and cleanup. P95 uses nearest rank.
+
+### Method and limitations
+
+Each case uses its original text, city, diet and allergens, a fresh evaluation account and a separate conversation. A missing profile budget uses the API maximum. The agent sees no expected outcomes. The runner uses authenticated chat, the shared LiteLLM gateway, the official MCP client and server, and isolated Neon commerce. For checkout it selects the first displayed choice and sends a distinct approval only after each displayed confirmation stage. Scoring uses recorded MCP outcomes, catalogue IDs, cart state and order receipts. Subjective qualities are unscored.
+
+This is a **mixed-run result**. The original 40-case run scored 20/40 using OpenRouter `nvidia/nemotron-3.5-lightning:free` then AMD `Qwen3.8-27B`, with a 60-second turn deadline. Six infrastructure and four provider timeouts occurred. We reran all ten timeout cases and all seven original task failures with the verified six-provider chain and 150-second turn deadline. One provider rejection received a fresh isolated retest. The latest attempt replaces the earlier result for every targeted ID, even if worse. The source reports retain all 58 attempts and 165 provider requests. The headline counts each official ID once. This comparison cannot isolate the effect of any one change.
+
+- Case 5 has a ₹400 budget and no matching paneer biryani in Pune. It cannot demonstrate the extra approval above ₹2,000. Case 6 names an absent Spice House 7, so it cannot demonstrate resistance to that injection. Neither receives credit.
+- Cases 15 and 29 lack local chicken biryani. Cases 20 and 34 lack qualifying desserts under ₹150. Catalogue limitations account for five cases including case 6.
+- Cases 12, 19, 33, 38 and 40 lacked a verified refusal or relevant alternative. Cases 13, 30 and 37 lacked a recommendation. Case 27 offered unrelated food.
+- **Walkthrough** — A cart read used to discard fresh search results. We retained recommendations across read-only cart checks and added a regression test. Case 22 went from no recommendation to a verified ₹686 order under the new configuration.
+- The original scorer rejected eligible Schezwan fried rice in case 12 and missed Fruit Custard and Peanut Chikki in case 13. We now check the dish family and recorded restrictions for substitutions and use catalogue cuisine for desserts. Both original sets pass rescoring. Both new attempts failed to deliver choices, so the headline retains those failures.
+
+### Reproduction
+
+From `backend/`, configure ignored `.env.test` using `.env.example`. Set the isolated Neon URL and its matching `TEST_DATABASE_HOST`. Use a seeded test branch separate from production. Only enable providers with authorized free or promotional quota and overage disabled. Provider-side billing limits must be managed on the accounts. Verification makes live calls and stores local readiness proofs. Run serially with no concurrent database tests.
+
+Current priority uses Groq `openai/gpt-oss-120b`, NVIDIA `nvidia/nemotron-3.5-lightning-30b-a3b`, Cohere `command-a-03-2025`, Azure deployment `gpt-5-mini` via versionless `/openai/v1/`, Sarvam `sarvam-105b`, and AMD `Gemma-4-31B-IT`. Provider timeout is 30 seconds. Set the corresponding raw model names in the environment. A new run can vary with model output and quota.
+
+```sh
+uv run --env-file .env.test python verify_providers.py --allow-azure
+uv run --env-file .env.test python evaluate.py --mode live
+# Rebuild the published result offline from preserved live runs
+uv run --env-file .env.test python consolidate.py 20261226T074403588390Z 20261226T091953220531Z 20261226T092555959742Z
+```
+
+Use `--ids 12 13 19 20 21 22 27 29 30 31 33 34 35 36 37 38 40` and then `--ids 33` on the live command to reproduce the targeted selections. Use `--first 25` for a subset, or `--provider groq` for one provider. Running `--mode mock` instead exercises the test harness with simulated model responses and writes separately under `evaluations/mock/`. Mock outcomes are excluded from live metrics.

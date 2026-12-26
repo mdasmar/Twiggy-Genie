@@ -1,0 +1,82 @@
+{
+  "official_cases": 40,
+  "unique_requests": 1,
+  "attempted": 1,
+  "completed": 1,
+  "successful": 0,
+  "failed": 1,
+  "unverified": 0,
+  "outcomes": {
+    "agent_failure": 1
+  },
+  "success_rate": 0.0,
+  "constraint_violations": 0,
+  "violation_rate": 0.0,
+  "average_tool_calls": 1.0,
+  "average_latency_ms": 22071,
+  "median_latency_ms": 22071,
+  "p95_latency_ms": 22071,
+  "model_calls": 2,
+  "provider_attempts": 2,
+  "provider_usage": {
+    "groq": {
+      "attempts": 2,
+      "models": {
+        "groq/openai/gpt-oss-120b": 2
+      },
+      "errors": {},
+      "tokens": 2108,
+      "estimated_cost_usd": 0.0006259200000000001
+    }
+  },
+  "fallback_attempts": 0,
+  "fallback_success_rate": null,
+  "input_tokens": 1958,
+  "output_tokens": 150,
+  "total_tokens": 2108,
+  "model_usage": {
+    "groq:groq/openai/gpt-oss-120b": {
+      "requests": 2,
+      "successful": 2,
+      "usage_records": 2,
+      "prompt_tokens": 1958,
+      "completion_tokens": 150,
+      "total_tokens": 2108,
+      "estimated_cost_usd": 0.0006259200000000001
+    }
+  },
+  "scored_live_tool_cases": 1,
+  "reported_tokens": {
+    "prompt_tokens": 1958,
+    "completion_tokens": 150,
+    "total_tokens": 2108
+  },
+  "reported_estimated_cost_usd": 0.0006259200000000001,
+  "attempts_with_cost": 2,
+  "attempts_with_usage": 2,
+  "actual_expenditure_usd": null,
+  "successful_fallbacks": 0,
+  "failed_fallbacks": 0,
+  "verified_live_model_cases": 1,
+  "estimated_cost_usd": 0.0006259200000000001,
+  "average_estimated_cost_usd": 0.0006259200000000001,
+  "selected": 1,
+  "mode": "live",
+  "date": "2026-12-26T09:26:18.031607+00:00",
+  "priority": [
+    "groq",
+    "nvidia",
+    "cohere",
+    "azure_openai",
+    "sarvam",
+    "amd"
+  ],
+  "eligible": [
+    "groq",
+    "nvidia",
+    "cohere",
+    "azure_openai",
+    "sarvam",
+    "amd"
+  ]
+}

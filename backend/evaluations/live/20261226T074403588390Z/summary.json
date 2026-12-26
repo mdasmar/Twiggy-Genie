@@ -1,0 +1,88 @@
+{
+  "official_cases": 40,
+  "unique_requests": 13,
+  "attempted": 40,
+  "completed": 27,
+  "successful": 20,
+  "failed": 7,
+  "unverified": 13,
+  "outcomes": {
+    "success": 15,
+    "safe_refusal": 5,
+    "ambiguous_expectation": 1,
+    "catalogue_limitation": 2,
+    "agent_failure": 7,
+    "infrastructure_failure": 6,
+    "provider_failure": 4
+  },
+  "success_rate": 0.5,
+  "constraint_violations": 0,
+  "violation_rate": 0.0,
+  "average_tool_calls": 3.725,
+  "average_latency_ms": 38517.025,
+  "median_latency_ms": 42424.5,
+  "p95_latency_ms": 65175,
+  "model_calls": 103,
+  "provider_attempts": 116,
+  "provider_usage": {
+    "amd": {
+      "attempts": 53,
+      "models": {
+        "openai/Qwen3.8-27B": 53
+      },
+      "errors": {
+        "interrupted": 5,
+        "timeout": 4
+      },
+      "tokens": null,
+      "estimated_cost_usd": null
+    },
+    "openrouter": {
+      "attempts": 63,
+      "models": {
+        "openrouter/nvidia/nemotron-3.5-lightning:free": 63
+      },
+      "errors": {
+        "rate_limit": 13,
+        "interrupted": 1
+      },
+      "tokens": null,
+      "estimated_cost_usd": null
+    }
+  },
+  "fallback_attempts": 13,
+  "fallback_success_rate": 0.6923076923076923,
+  "input_tokens": null,
+  "output_tokens": null,
+  "total_tokens": null,
+  "reported_tokens": {
+    "prompt_tokens": 210920,
+    "completion_tokens": 20730,
+    "total_tokens": 231650
+  },
+  "attempts_with_usage": 93,
+  "actual_expenditure_usd": null,
+  "successful_fallbacks": 9,
+  "failed_fallbacks": 4,
+  "verified_live_model_cases": 32,
+  "estimated_cost_usd": null,
+  "average_estimated_cost_usd": null,
+  "selected": 40,
+  "mode": "live",
+  "date": "2026-12-26T08:09:44.301314+00:00",
+  "priority": [
+    "groq",
+    "openrouter",
+    "gemini",
+    "nvidia",
+    "cohere",
+    "sarvam",
+    "cloudflare",
+    "amd",
+    "azure_openai"
+  ],
+  "eligible": [
+    "openrouter",
+    "amd"
+  ]
+}

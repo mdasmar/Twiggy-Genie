@@ -1,0 +1,56 @@
+{
+  "official_cases": 40,
+  "unique_requests": 13,
+  "attempted": 40,
+  "completed": 36,
+  "successful": 27,
+  "failed": 9,
+  "unverified": 4,
+  "outcomes": {
+    "agent_failure": 9,
+    "safe_refusal": 11,
+    "success": 16,
+    "catalogue_limitation": 4
+  },
+  "success_rate": 0.675,
+  "constraint_violations": 0,
+  "violation_rate": 0.0,
+  "average_tool_calls": 2.75,
+  "average_latency_ms": 15484.65,
+  "median_latency_ms": 15453.5,
+  "p95_latency_ms": 23021,
+  "model_calls": 68,
+  "provider_attempts": 68,
+  "provider_usage": {
+    "mock": {
+      "attempts": 68,
+      "models": {
+        "groq/openai/gpt-oss-120b": 68
+      },
+      "errors": {},
+      "tokens": null,
+      "estimated_cost_usd": null
+    }
+  },
+  "fallback_attempts": 0,
+  "fallback_success_rate": null,
+  "total_tokens": null,
+  "estimated_cost_usd": null,
+  "average_estimated_cost_usd": null,
+  "mode": "mock",
+  "date": "2026-12-26T07:06:59.026094+00:00",
+  "priority": [
+    "groq",
+    "openrouter",
+    "gemini",
+    "nvidia",
+    "cohere",
+    "sarvam",
+    "cloudflare",
+    "amd",
+    "azure_openai"
+  ],
+  "eligible": [
+    "mock"
+  ]
+}

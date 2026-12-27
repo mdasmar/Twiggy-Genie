@@ -4,7 +4,7 @@ Twiggy Genie turns a food request into an eligible shortlist, a cart and a simul
 The web app and external MCP clients use the same guarded commerce operations.
 The catalogue contains 120 restaurants and 3,000 dishes across six Indian cities.
 
-[Web app](https://twiggy-genie-six-ruddy.vercel.app) · [Backend](https://twiggy-backend-production-e9fdd077.up.railway.app) · [Health](https://twiggy-backend-production-e9fdd077.up.railway.app/health) · [API docs](https://twiggy-backend-production-e9fdd077.up.railway.app/docs) · [MCP](https://twiggy-backend-production-e9fdd077.up.railway.app/mcp) · [Architecture](ARCHITECTURE.md)
+[Web app](https://twiggy-genie-six-ruddy.vercel.app) · [Backend health](https://twiggy-backend-production-e9fdd077.up.railway.app/health) · [API docs](https://twiggy-backend-production-e9fdd077.up.railway.app/docs) · [MCP](https://twiggy-backend-production-e9fdd077.up.railway.app/mcp) · [Architecture](ARCHITECTURE.md)
 
 ## What you can do
 

@@ -12,7 +12,7 @@ NUTS = "Do you mean peanuts, tree nuts, or both?"
 NUT_TYPES = {"peanuts": ["peanut"], "peanut": ["peanut"], "tree nuts": ["tree_nut"],
              "both": ["peanut", "tree_nut"]}
 BUDGET = re.compile(
-    r"\b(under|below|less than|up to|at most|budget(?: of| is)?)\s*"
+    r"\b(under|below|less than|up to|at most|no more than|budget(?: of| is)?)\s*"
     r"(?:rs\.?|\u20b9|inr)?\s*(\d{1,3}(?:,\d{3})+|\d{1,9})\b(?![.,]\d|\s*(?:min|minute|minutes|mins|hours)\b)"
 )
 EXCLUDE = re.compile(
@@ -37,7 +37,7 @@ def parse_restrictions(text):
         amount, strict = budgets.pop()
         changes["budget"] = {"amount": amount, "under": strict}
     labels = []
-    for match in EXCLUDE.findall(text):
+    for match in EXCLUDE.findall(BUDGET.sub(",", text)):
         labels.extend(re.split(r"\s+(?:and|or)\s+(?:no |without )?", match.strip()))
     labels.extend(re.findall(r"\b(tree nuts?|[a-z_]+)[ -]free\b", text))
     if labels:
@@ -135,8 +135,12 @@ async def handle_cart(text, state, call):
         return "I discarded the unsaved change. Saved restrictions still apply."
     changes = parse_restrictions(text)
     browsing = re.match(r"^(?:show|find|search|browse|recommend|list|suggest)\b", text)
+    # Embedded constraints narrow a search. Only a direct instruction edits this cart.
+    standalone = BUDGET.fullmatch(text) or EXCLUDE.fullmatch(text) or re.fullmatch(r"[\w -]+[ -]free", text)
+    if changes and not standalone and not state.pending:
+        browsing = True
     if (browsing and not state.pending and text != "show cheaper options"
-            and not re.search(r"\b(?:order|cart|my budget)\b", text)):
+            and ("budget" in changes or not re.search(r"\b(?:order|cart|my budget)\b", text))):
         state.filters = {}
         if "budget" in changes:
             state.filters.update(budget=changes["budget"]["amount"], under=changes["budget"]["under"])
@@ -145,6 +149,8 @@ async def handle_cart(text, state, call):
             state.filters["exclude_allergen"] = sorted(exclusions)
         if changes:
             return None
+    if "budget" in changes and not BUDGET.fullmatch(text):
+        return "Please state the order limit separately, for example “under 400”."
     labels = state.pending.get("allergens", [])
     if "nuts" in labels and text in NUT_TYPES:
         state.pending["allergens"] = [label for label in labels if label != "nuts"] + NUT_TYPES[text]
@@ -160,8 +166,7 @@ async def handle_cart(text, state, call):
             if "lacks data" in str(error):
                 return f"{error} Ordering is paused. Do you want to discard the pending restriction?"
             raise
-        if (text in NUT_TYPES or BUDGET.fullmatch(text) or EXCLUDE.fullmatch(text)
-                or re.fullmatch(r"[\w -]+[ -]free", text)):
+        if text in NUT_TYPES or standalone:
             return "I saved those restrictions for this order."
 
     if text in {"show cheaper options", "something cheaper", "something less spicy", "less spicy"}:

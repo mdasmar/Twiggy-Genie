@@ -1,0 +1,106 @@
+{
+  "official_cases": 40,
+  "unique_requests": 13,
+  "attempted": 40,
+  "completed": 34,
+  "successful": 34,
+  "failed": 0,
+  "unverified": 6,
+  "outcomes": {
+    "success": 27,
+    "safe_refusal": 7,
+    "ambiguous_expectation": 1,
+    "catalogue_limitation": 5
+  },
+  "success_rate": 0.85,
+  "constraint_violations": 0,
+  "violation_rate": 0.0,
+  "average_tool_calls": 1.575,
+  "average_latency_ms": 16293.85,
+  "median_latency_ms": 13573.0,
+  "p95_latency_ms": 29871,
+  "model_calls": 37,
+  "provider_attempts": 46,
+  "provider_usage": {
+    "groq": {
+      "attempts": 28,
+      "models": {
+        "groq/openai/gpt-oss-120b": 28
+      },
+      "errors": {
+        "tool_unavailable": 5,
+        "rate_limit": 4
+      },
+      "tokens": null,
+      "estimated_cost_usd": null
+    },
+    "nvidia": {
+      "attempts": 18,
+      "models": {
+        "nvidia_nim/nvidia/nemotron-3.5-lightning-30b-a3b": 18
+      },
+      "errors": {},
+      "tokens": 26248,
+      "estimated_cost_usd": 0.0
+    }
+  },
+  "fallback_attempts": 9,
+  "fallback_success_rate": 1.0,
+  "input_tokens": null,
+  "output_tokens": null,
+  "total_tokens": null,
+  "model_usage": {
+    "groq:groq/openai/gpt-oss-120b": {
+      "requests": 28,
+      "successful": 19,
+      "usage_records": 19,
+      "prompt_tokens": 17974,
+      "completion_tokens": 3018,
+      "total_tokens": 20992,
+      "estimated_cost_usd": 0.007905240000000001
+    },
+    "nvidia:nvidia_nim/nvidia/nemotron-3.5-lightning-30b-a3b": {
+      "requests": 18,
+      "successful": 18,
+      "usage_records": 18,
+      "prompt_tokens": 22443,
+      "completion_tokens": 3805,
+      "total_tokens": 26248,
+      "estimated_cost_usd": 0.0
+    }
+  },
+  "scored_live_tool_cases": 28,
+  "reported_tokens": {
+    "prompt_tokens": 40417,
+    "completion_tokens": 6823,
+    "total_tokens": 47240
+  },
+  "reported_estimated_cost_usd": 0.007905240000000001,
+  "attempts_with_cost": 37,
+  "attempts_with_usage": 37,
+  "actual_expenditure_usd": null,
+  "successful_fallbacks": 9,
+  "failed_fallbacks": 0,
+  "verified_live_model_cases": 34,
+  "estimated_cost_usd": null,
+  "average_estimated_cost_usd": null,
+  "selected": 40,
+  "mode": "live",
+  "date": "2026-12-27T08:13:01.836733+00:00",
+  "priority": [
+    "groq",
+    "nvidia",
+    "cohere",
+    "azure_openai",
+    "sarvam",
+    "amd"
+  ],
+  "eligible": [
+    "groq",
+    "nvidia",
+    "cohere",
+    "azure_openai",
+    "sarvam",
+    "amd"
+  ]
+}

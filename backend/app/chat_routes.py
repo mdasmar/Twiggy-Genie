@@ -9,7 +9,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.agent import run_turn
-from app.auth import verified_chat_token
+from app.auth import ChatIdentity, verified_chat_identity
 from app.chat_trace import TurnTrace
 
 
@@ -28,7 +28,7 @@ class ChatResponse(BaseModel):
     metrics: dict
 
 
-async def events(data: ChatRequest, token: str):
+async def events(data: ChatRequest, token: str, profile=None):
     queue = asyncio.Queue()
 
     def emit(event, payload):
@@ -39,7 +39,7 @@ async def events(data: ChatRequest, token: str):
     async def produce():
         try:
             answer = await run_turn(data.message, token, conversation_id=data.conversation_id,
-                                    trace=trace)
+                                    trace=trace, profile=profile)
             # Only the verified final answer is safe to expose as text.
             for offset in range(0, len(answer), 64):
                 emit("text_delta", {"text": answer[offset:offset + 64]})
@@ -64,10 +64,10 @@ async def events(data: ChatRequest, token: str):
 
 
 @router.post("", response_model=ChatResponse)
-async def chat(data: ChatRequest, response: Response, token: str = Depends(verified_chat_token)):
+async def chat(data: ChatRequest, response: Response, identity: ChatIdentity = Depends(verified_chat_identity)):
     response.headers["Cache-Control"] = "no-store"
     text, activity = [], []
-    async for item in events(data, token):
+    async for item in events(data, identity.token, identity.preferences):
         if item["event"] == "text_delta":
             text.append(item["data"]["text"])
         elif item["event"] == "done":
@@ -78,9 +78,9 @@ async def chat(data: ChatRequest, response: Response, token: str = Depends(verif
 
 
 @router.post("/stream", response_class=StreamingResponse)
-async def stream(data: ChatRequest, token: str = Depends(verified_chat_token)):
+async def stream(data: ChatRequest, identity: ChatIdentity = Depends(verified_chat_identity)):
     async def encode():
-        async with aclosing(events(data, token)) as source:
+        async with aclosing(events(data, identity.token, identity.preferences)) as source:
             async for item in source:
                 payload = json.dumps(item["data"], ensure_ascii=False, allow_nan=False)
                 yield f"event: {item['event']}\ndata: {payload}\n\n"

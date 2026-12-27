@@ -18,6 +18,11 @@ dist/
 
 # Editor
 .vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
 
 # Downloaded dataset
 data/

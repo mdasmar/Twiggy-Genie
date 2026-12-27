@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -103,3 +104,28 @@ def test_fresh_catalogue_twice(db_session, monkeypatch):
             FROM restaurants r JOIN dishes d ON r.id = d.restaurant_id
         """)).one()
         assert totals == (120, 3000, 6)
+
+
+def test_example_provider_settings(monkeypatch):
+    # No real providers or private records are needed to validate the template.
+    template = Path(__file__).resolve().parents[1] / ".env.example"
+    settings = dict(line.split("=", 1) for line in template.read_text().splitlines()
+                    if line and not line.startswith("#"))
+    assert "LLM_READINESS_JSON" not in settings
+    assert "TEST_DATABASE_HOST" not in settings
+    assert "LLM_TIMEOUT_SECONDS" not in settings
+    for key, value in settings.items():
+        if key.endswith("_API_KEY"):
+            assert not value
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("LLM_READINESS_JSON", "{}")
+    monkeypatch.setenv("AZURE_OPENAI_ENDPOINT", "https://resource.openai.azure.com")
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "a" * 32)
+    assert providers.priority() == ["groq", "nvidia", "cohere", "azure_openai", "sarvam", "amd"]
+    for name in providers.PREFIX:
+        monkeypatch.setenv(name.upper() + "_API_KEY", "dummy")
+        cfg = providers.configure(name)
+        assert cfg.api_version is None
+        if name == "azure_openai":
+            assert cfg.api_base == "https://resource.openai.azure.com/openai/v1/"
+    assert not list(providers.candidates())

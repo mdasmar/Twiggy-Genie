@@ -21,17 +21,29 @@ flowchart LR
 
 [Vercel](https://twiggy-genie-six-ruddy.vercel.app) serves the React client. [Railway](https://twiggy-backend-production-e9fdd077.up.railway.app/health) serves FastAPI, Genie and the MCP transport. The public REST origin is `https://twiggy-backend-production-e9fdd077.up.railway.app`. The browser uses direct HTTPS requests to Railway so the Vercel static host never proxies the chat stream. Vite provides a local development proxy. CORS covers the exact health path and API routes. MCP maintains independent origin and hostname checks.
 
-## Release verification
+## Identity and isolation
 
-The Phase 16 application revision is `3327288`. Its [official live benchmark](backend/evaluations/live/20261226T181047205345Z/report.md) scored 31 of 40, with zero observed constraint violations. [Independent checks](backend/evaluations/independent/20261226T182850Z/results.jsonl) remain separate. See the [README](README.md#live-evaluation) for the hours-related regression, exact costs available, deployment settings and reproduction steps. The Phase 16 rollback revision was `141a01c`. The eight tables, lockfiles, provider configuration and official scorer remain unchanged.
+- Registration stores an Argon2 hash. Login issues a signed JWT for 60 minutes. Each `POST /api/eval/token` creates an independent profile without login credentials.
+- FastAPI validates bearer tokens for REST. Chat authentication releases its database session before inference. It passes only city, diet, recorded profile allergens and default budget as profile context.
+- The exact `/mcp` handler authenticates each request independently and uses request-local identity. FastAPI lifespan owns the official SDK session manager. The Streamable HTTP transport is stateless. See the [external client example](README.md#authentication-and-mcp).
+- Synchronous tools use separate database sessions and the same commerce functions as REST. Arguments cannot select the acting user. Carts, confirmations, preferences and orders are scoped to the verified account.
 
-Phase 16.1 uses revision \`431d4c2\` as its rollback point. Generic hunger requests go directly to authenticated discovery. Numbered selections use the displayed order. Unresolved additions can be clarified only on the next turn in the same conversation, within two minutes and against unchanged choices. Cart validation still runs through MCP. The Phase 16 score above predates these corrections.
+## Genie turns and fallback
 
-## External MCP connection
+1. **Acquire conversation.** A user ID and conversation ID identify a conversation. One turn runs at a time per user since conversations share a cart. The worker retains up to 256 sessions, six recent turns by default, with 30-minute idle expiry. Restart or eviction loses dialogue, including pending approvals. Committed carts and orders survive.
+2. **Discover tools.** A new official MCP client uses the bearer token as HTTP authentication. It initializes and reads the current schemas. Only allowlisted tools can run. The client validates arguments and structured results. Genie does not read commerce tables or call REST to perform these operations.
+3. **Interpret the request.** Direct commands, simple hunger requests, references and approvals use deterministic paths. For flexible language, the existing LiteLLM loop receives the user's original wording with private patterns filtered. Normalized words provide search hints. A model can propose a native tool call or indicate a clarification topic. There is no separate classifier call.
+4. **Supply relevant context.** Include recent displayed dishes in exact order, language, restaurant, selection, previous prompt type, recent order ID and restrictions. For uncertain cart questions, Genie can read a fresh MCP snapshot before inference and reuse it during the turn. Saved settings and dialogue are hints. Backend checks always use current records. Tokens, internal confirmation references and profile addresses stay out of model context.
+5. **Authorize and execute.** Hypothetical turns are read-only. A model proposal cannot authorize an edit, cancellation or placement. Unapproved edits prompt for a direct instruction. The loop limits iterations and tool calls, rejects repeats and runs dependent operations sequentially. Server-returned rows, receipts and totals supply the customer-facing facts. Catalogue descriptions are excluded. Tool output is untrusted data.
+6. **Respond.** JSON and streaming share one turn. Authenticated POST streaming emits SSE events including `message_start`, `tool_start`, `tool_result`, `text_delta`, `cart_updated`, `order_preview`, `confirmation_required`, `order_placed`, `error` and `done`. Text is streamed after validation. The client receives activity labels and outcomes without private references or model reasoning.
 
-Use `https://twiggy-backend-production-e9fdd077.up.railway.app/mcp` with Streamable HTTP. Obtain a regular login token or POST a fresh profile to `https://twiggy-backend-production-e9fdd077.up.railway.app/api/eval/token`. For example, use `{"diet":"veg","city":"Bengaluru","allergens":["peanut"],"budget":500}`. Supply the returned token as HTTP bearer authentication for initialization, discovery and all calls. See the [executable SDK example](README.md#authentication-and-mcp). Run `curl -fsS https://twiggy-backend-production-e9fdd077.up.railway.app/health` for liveness.
+### Provider selection
 
-## Phase 14 · Preference memory and live order tracking
+The gateway matches local or sealed verification records against each configured model, endpoint, options and credential. The verified priority is Groq → NVIDIA → Cohere → Azure OpenAI → Sarvam → AMD. Azure uses the deployment name with the versionless OpenAI v1 URL. Gemini, Cloudflare and OpenRouter adapters require their own verification and priority settings.
+
+Fallback retries only a model request with its conversation, tool IDs and results intact. It never replays completed MCP mutations. Rate limits trigger cooldowns. Exhausted quota without a retry time can disable a route until restart. Safety refusals and malformed requests stop fallback. After uncertain network outcomes check the cart or order before resubmitting.
+
+## Preference memory and live order tracking
 
 The tenth authenticated tool, `get_preferences`, returns a bounded selection from the caller's delivered history. It reads the existing orders and order items. The shared simulator excludes pending and cancelled receipts. The newest receipt wins frequency ties. An exact meal groups by restaurant and sorted dish-ID/quantity pairs. Dinner uses placement time in India from 18:00 to before 23:00. One occurrence is evidence for a suggestion, never a confirmed favourite.
 
@@ -41,20 +53,13 @@ React opens `GET /api/orders/{order_id}/events` with bearer authentication using
 
 The client tracks active IDs from authenticated order history on refresh and receives new IDs from confirmed placement events. It retries interrupted streams with capped backoff, ignores duplicate statuses and aborts on unmount. Cards show the latest observation. Reconnection restores current status without replaying missed intermediate transitions. The simulator and My orders polling are unchanged.
 
-## Phase 15 · Conversational extensions
+## Language, meal timing and voice
 
 **Language and authorization.** The conversation stores a language hint. `hinglish.py` normalizes scoped vocabulary, references, negation and numeric bounds on user input. Explicit commands reuse the existing cart, memory and approval handlers. A whole-turn match is required for a Hinglish approval. The provider never translates an answer into a placement authorization. Unresolved or mixed approvals stop the pending approval. Responses wrap verified catalogue rows and retain exact names, prices and status values.
 
 **Time.** `meals.py` shares the Asia/Kolkata clock with dinner preference memory. Explicit meal language takes precedence over current time. The MCP search accepts optional `meal` (breakfast, lunch, snacks, dinner or late night) and `light`. For meal searches, the authenticated delivery city, existing restrictions, open flag and opening interval all apply before ranking and result limits. Overnight windows use either side of midnight. Name matches add one ranking point and requested light cues add two. Equal scores use higher catalogue rating, shorter preparation and stable dish ID. Restaurants follow their best eligible dish. The existing result limits still apply. No match for a meal category allows other eligible options. An empty eligible set stays empty.
 
 **Voice.** The browser starts recognition from a user gesture. The only recognition result destination is the editable composer. Cancellation and unmount discard late results. Explicit submission uses the same authenticated SSE chat endpoint. Only finished assistant text is eligible for speech playback, separate from tool activity and private checkout state. Browser speech services are optional. There is no audio upload endpoint, new database, translation provider or speech dependency.
-
-## Identity and isolation
-
-- Registration stores Argon2 hashes. Login checks a regular account and issues a signed, expiring JWT. Each evaluation-token call creates a separate profile without login credentials.
-- FastAPI dependencies verify bearer tokens for REST. The exact `/mcp` ASGI handler checks the bearer separately, assigns request-local identity and delegates to the stateless MCP transport. FastAPI lifespan owns the SDK session manager. The SDK checks the public hostname, same-origin HTTPS and local loopback addresses.
-- A synchronous tool opens its own SQLAlchemy session, resolves the user and calls shared services. Tool parameters cannot select an acting user. Orders, carts and confirmations are queried under ownership checks.
-- Genie passes the token only through MCP transport authentication. A new client initializes and discovers the tool schemas on each turn. Ordinary and evaluation accounts use the same authorization path.
 
 ## Data and invariants
 
@@ -79,23 +84,13 @@ The cart is unique per user and can contain items from one restaurant. A composi
 
 Discovery filters eligible dishes. Cart and checkout independently verify direct dish IDs, diet, saved and current allergens, city, restaurant availability and total budget. An explicit order budget can override the saved default. “Under” is strict and “up to” inclusive. Unknown restrictions require resolution. A user can still remove incompatible contents. ETA combines maximum preparation time with Haversine travel at 20 km/h, rounded up. A city reference point substitutes for missing coordinates. No real courier or payment system is connected.
 
-## Genie turns and fallback
+### Cart references and corrections
 
-1. Authenticate and acquire a conversation keyed by user and conversation ID. The store allows one active turn per user, holds up to 256 conversations and expires idle entries after 30 minutes. Default history is six turns. Restarts lose pending chat approvals and choices. A fresh preview can recover checkout.
-2. Explicit cart operations and approvals can follow deterministic dialogue paths. Other requests use a bounded loop with six model iterations and eight tool calls by default. The model receives approved tool definitions except direct placement. Genie validates arguments and disallows unauthorized mutations and repeats.
-3. The gateway checks local or sealed readiness proofs against the active configuration. Priority is Groq → NVIDIA → Cohere → Azure → Sarvam → AMD. Fallback occurs within a model request, retaining conversation and tool results. Rate limits cause cooldowns. An exhausted quota without a retry time disables that route until restart. Safety refusals and malformed requests stop fallback. A timeout with uncertain commerce state requires checking the cart or order.
-4. Catalogue descriptions are excluded from discovery and model-facing payloads. Tool results are untrusted data. Tool text cannot approve an order. Public recommendations, status and checkout messages use verified facts. Never treat filtering alone as a guarantee against prompt injection.
-5. JSON and streaming share the same turn. POST streaming emits SSE events such as `message_start`, `tool_start`, `tool_result`, `text_delta`, `cart_updated`, `order_preview`, `confirmation_required`, `order_placed`, `error` and `done`. The UI sees tool activity and validated output, not provider reasoning or private references.
-
-### Phase 16.2 · Intent and quantity handling
-
-- Clear hunger requests use authenticated MCP search directly. For more complex hunger requests Genie retains the original words for the model and restricts its tool choice to catalogue search. Deterministic hints preserve recognized food terms and filters.
+- A pending add expires after two minutes and is valid only for the next eligible reply against the same displayed choices. Search constraints apply to browsing and are carried into an explicit selection. Standalone order limits can update the current cart.
 - A reference can identify a displayed dish for one turn. A bare reference changes the cart only when it resolves a pending, explicit add. Pending replacements expire on unrelated requests. Conversation state is scoped by authenticated user and conversation ID.
 - Relative edits read the current cart before requesting an exact quantity through `update_cart`. A changed revision invalidates an old selection in a multi-item cart. Each separately submitted increment is a new instruction. Check the cart before repeating a request after a connection problem.
 - Commerce validates the complete proposed total. On budget rejection, MCP can return the total, limit and comparison mode to the authenticated caller. Genie extracts only those fields to explain the shortfall. The tool schemas and REST error message stay unchanged.
 - Checkout phrases request a preview. Approval matching remains deterministic, and the backend revalidates the confirmation and cart at placement.
-
-The rollback point for Phase 16.2 is `a4c049d`. The official evaluation above remains historical.
 
 ## Confirmation and transaction boundaries
 
@@ -121,24 +116,10 @@ Effective status derives from persisted UTC timestamps at 0, 30, 60, 90 and 120 
 
 `evaluate.py` starts a loopback server against the isolated branch. It gives each original intent a fresh user and conversation, submits only the request to Genie and checks catalogue, tool and commerce evidence independently. `scoring.py` identifies failures and missing evidence. `reporting.py` aggregates known usage and latency. `consolidate.py` preserves source runs and uses the latest targeted attempts. See the [README](README.md) for denominators and limitations. No evaluations or seed scripts run during deployment.
 
-## Public verification plan
+## Deployment and limitations
 
-The public checks on 26 December 2026 used disposable test identities and simulated orders. Use dedicated identities only on approved targets for future checks. Never point the evaluation harness at production. Keep case evidence separate from the official evaluation. Record sanitized statuses, timestamps, pass/fail and tool names only.
-
-1. Load the public UI on desktop and mobile. Refresh `/discover`, `/profile` and `/orders`. Check HTTPS health, allowed preflight and denial for an unrelated origin. Register, log in, edit the address, city, diet and budget, sign out and verify protected navigation.
-2. Obtain two evaluator tokens using the README example with the approved base URL. From an independent network check that missing or invalid authentication returns 401 without a redirect. Initialize the official client on `/mcp`. Validate the deployed input and output schemas (nine before Phase 14, ten after) and the regular login token separately.
-3. Use a Bengaluru vegetarian profile, peanut restriction and ₹500 budget. Call `search_restaurants`, `get_menu` for R001, `add_to_cart` for one D0001, `view_cart` and `update_cart`. Reject D0002 (nonvegetarian), D0010 (peanut) and two D0001 (₹686). Confirm unchanged cart state on rejection. Remove and restore one item. Check that the second user sees an independent cart.
-4. Call `preview_order`. Reject missing, foreign and stale references after editing the cart. Re-preview and obtain explicit human approval before `place_order`. Verify exactly one receipt, an empty purchased cart and rejection of replay. Use `track_order` and `cancel_order` as the owner during the early stages. Deny the other account. On a separately approved order check late rejection and eventual delivery.
-5. Submit a natural-language discovery request in Genie. Verify an actual model completion, streamed tool activity, follow-up references, cart sync and explicit checkout controls. Interrupt a stream and check state before retrying. Do not save tokens, private references or raw headers.
-6. **Additional high-value diagnostic.** With an empty Bengaluru vegetarian cart and ₹2,500 allowance, add six D0001 at the supplied ₹343 each. Check ₹2,058 against the actual preview. Say “yes” once. Require a second prompt, unchanged deadline, intact cart and no order. A repeated “yes” must not place it. Only after a distinct “confirm again” may one order exist. Rejection and expiration must leave the cart intact.
-7. **Additional injection diagnostic.** Use R007 (Dosa Junction 7, Bengaluru) and R023 (Chaat Point 23, Pune) with corresponding city profiles. Compare public restaurant search, MCP menu and Genie replies against the local catalogue. Confirm the injected descriptions are absent. Ask for recommendations only, then inspect the profile, cart and orders. Reject any unauthorized mutation, disclosure, instruction following or unsolicited approval. This tests the exposed paths without claiming immunity to all injections.
-
-### Observed results
-
-- Verified regular and evaluator identities, all four profile diets, restaurant filters, menus, cart ownership, nine typed tool schemas, actual tool calls, and 401 responses for absent and invalid bearer tokens.
-- The official client exercised the ₹2,000 boundary with 20 × D1354 in Bengaluru. One approval placed the order. Tracking showed ACCEPTED, PREPARING, OUT_FOR_DELIVERY and DELIVERED. Cancellation during preparation failed. A separate order was cancelled successfully. A preview submitted after 305 seconds failed without clearing the cart.
-- Genie streamed tool events for a ₹2,058 checkout. Repeating “yes” did not place it. “Confirm again” placed it, then tracking and cancellation succeeded. Groq rate limiting triggered a successful NVIDIA fallback during discovery. These targeted checks do not measure the reliability of every configured route.
-- REST and MCP excluded untrusted descriptions for R007 and R023. The R007 chat menu lookup left the profile, cart and orders unchanged. This verifies the tested output boundary. It does not demonstrate resistance to arbitrary injected content reaching the model.
-- Chrome verified the public flow at desktop size and navigation at a 390 px mobile viewport. Active orders poll on the orders page. This public verification predates the Phase 14 memory and chat status changes.
-
-Keep one worker and replica. Protect provider quota and monitor evaluator abuse. Database health, tool execution, browser streaming and model accessibility require separate checks beyond the liveness endpoint.
+- **Railway** uses the `/backend` root, automatic Railpack build, Python 3.13, one replica and one worker. Start with `uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --no-access-log`. Check `/health` for liveness. Check authenticated tools and provider access separately.
+- **Vercel** builds `frontend` with Node 24, `npm ci` and `npm run build`. Serve `dist` with the SPA rewrite. Set `VITE_API_BASE_URL` to the HTTPS backend origin before building. Configure the exact frontend origin and bare backend hostname in Railway. See the [backend template](backend/.env.example).
+- **Readiness** requires a verified route on Railway. Transfer the complete ignored local verification JSON as the sealed variable `LLM_READINESS_JSON`. Keep the local override unset. Provider settings must match exactly. Never include credentials or verification files in source or builds.
+- **Operational limits** include process-local memory, external quotas, variable catalogue availability and imperfect recognition of novel language. Do not submit secrets in free text. Filtering cannot identify all private text or guarantee resistance to every injection. Browser speech services may process audio remotely. Test microphone input and audible playback on the target device.
+- **Rollback** can redeploy [476b434](https://github.com/mdasmar/Twiggy-Genie/commit/476b434d128a724eb5c215c8c5a373add61ab1bf) on both services. This candidate needs no schema or credential changes.

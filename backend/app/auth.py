@@ -1,3 +1,4 @@
+from dataclasses import dataclass, field
 from secrets import token_hex
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -147,10 +148,23 @@ def update_profile(
     return response
 
 
-def verified_chat_token(
+@dataclass(frozen=True)
+class ChatIdentity:
+    token: str = field(repr=False)
+    preferences: dict = field(repr=False)
+
+
+def verified_chat_identity(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-) -> str:
+) -> ChatIdentity:
     # Release the authentication connection before a long-running MCP turn.
     with SessionLocal() as db:
-        get_current_user(credentials, db)
-    return credentials.credentials
+        user = get_current_user(credentials, db)
+        return ChatIdentity(credentials.credentials, {
+            "city": user.city, "diet": user.diet, "allergens": user.allergens,
+            "default_budget": user.default_budget,
+        })
+
+
+def verified_chat_token(identity: ChatIdentity = Depends(verified_chat_identity)) -> str:
+    return identity.token

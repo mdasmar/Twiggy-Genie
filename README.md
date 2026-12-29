@@ -76,6 +76,33 @@ npm ci
 npm run dev
 ```
 
+## MCP Setup Guide
+
+Deployed server: `https://twiggy-backend-production-e9fdd077.up.railway.app/mcp`
+
+**1. Get an evaluation JWT.** With Codex CLI installed, run this in PowerShell. Keep the token private.
+
+```powershell
+$baseUrl = "https://twiggy-backend-production-e9fdd077.up.railway.app"
+$profile = @{ diet = "veg"; allergens = @(); city = "Bengaluru"; budget = 500 } | ConvertTo-Json
+$response = Invoke-RestMethod -Method Post -Uri "$baseUrl/api/eval/token" -ContentType "application/json" -Body $profile
+$env:TWIGGY_TOKEN = $response.token
+```
+
+**2. Register the server once** in the same PowerShell window.
+
+```powershell
+codex mcp add twiggy-genie --url "$baseUrl/mcp" --bearer-token-env-var TWIGGY_TOKEN
+```
+
+**3. Check the connection.** Run `codex` in that window. Inside Codex, type `/mcp` and check that `twiggy-genie` is active. Try these prompts in order.
+
+- "Use Twiggy Genie to show my cart and total."
+- "Find open restaurants in Bengaluru with vegetarian dishes under ₹500."
+- "Show me the menu for the first restaurant you found."
+
+**After 60 minutes** the JWT expires. Exit Codex, repeat step 1 and restart `codex` in the same window. Each new token creates a fresh evaluation user with an empty cart.
+
 ## Authentication and MCP
 
 Register via the UI or `POST /api/auth/register`, sign in with `POST /api/auth/login` and manage the profile at `GET` or `PATCH /api/auth/me`.
